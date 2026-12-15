@@ -17,7 +17,10 @@ $catalog = Join-Path $source 'asclii\catalog.json'
 $flower = Join-Path $source 'asclii\lys.art'
 $version = Join-Path $root 'packaging\windows-version.txt'
 $entry = Join-Path $root 'packaging\entry.py'
-& $Python -m PyInstaller $mode --console --noupx --name asclii --icon NONE --log-level WARN --version-file $version --paths $source --add-data "$catalog;asclii" --add-data "$flower;asclii" --hidden-import asclii.screen --collect-submodules asclii.commands --collect-submodules pygments.lexers --collect-submodules pygments.styles --hidden-import asclii.editor --hidden-import asclii.media --hidden-import sounddevice --distpath $Destination --workpath $Work --specpath $Work $entry
+$icon = Join-Path $Destination 'asclii.ico'
+& $Python (Join-Path $root 'packaging\icon.py') $icon
+if ($LASTEXITCODE -ne 0) { throw 'Echec de la construction icone.' }
+& $Python -m PyInstaller $mode --console --noupx --name asclii --icon $icon --log-level WARN --version-file $version --paths $source --add-data "$catalog;asclii" --add-data "$flower;asclii" --hidden-import asclii.screen --collect-submodules asclii.commands --collect-submodules pygments.lexers --collect-submodules pygments.styles --hidden-import asclii.editor --hidden-import asclii.media --hidden-import sounddevice --distpath $Destination --workpath $Work --specpath $Work $entry
 if ($LASTEXITCODE -ne 0) { throw 'Echec PyInstaller.' }
 $exe = if ($SingleFile) { Join-Path $Destination 'asclii.exe' } else { Join-Path $Destination 'asclii\asclii.exe' }
 & $exe --version

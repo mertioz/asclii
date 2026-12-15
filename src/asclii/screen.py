@@ -20,9 +20,10 @@ from prompt_toolkit.document import Document
 from prompt_toolkit.enums import EditingMode
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.history import InMemoryHistory
+from prompt_toolkit.input import create_input
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import Layout, Window
-from prompt_toolkit.layout.containers import HSplit, VSplit
+from prompt_toolkit.layout.containers import ConditionalContainer, HSplit, VSplit
 from prompt_toolkit.layout.controls import BufferControl, UIContent, UIControl
 from prompt_toolkit.layout.processors import (
     AfterInput,
@@ -30,11 +31,13 @@ from prompt_toolkit.layout.processors import (
     ConditionalProcessor,
     PasswordProcessor,
 )
+from prompt_toolkit.mouse_events import MouseEventType
 from prompt_toolkit.styles import Style
 
 from . import views as view
 from .common import Problem
 from .editor import CommandHistory, Suggestions, depth
+from .idle import ActivityInput, Idle
 from .picker import Picker
 
 
@@ -54,6 +57,16 @@ class Pane(UIControl):
     def __init__(self, board, footer=False):
         self.board = board
         self.footer = footer
+
+    def mouse_handler(self, mouse_event):
+        if self.board.mode == "read" and mouse_event.event_type in (
+            MouseEventType.SCROLL_UP,
+            MouseEventType.SCROLL_DOWN,
+        ):
+            step = 3 if mouse_event.event_type == MouseEventType.SCROLL_UP else -3
+            self.board.scroll = max(0, self.board.scroll + step)
+            return None
+        return NotImplemented
 
     def create_content(self, width, height):
         if not width or not height:
@@ -75,6 +88,8 @@ class Screen:
         self.host = host
         self.ui = host.ui
         self.start_time = time.monotonic()
+        self.idle = Idle()
+        self.preview = False
         self.req = None
         self.entries = []
         self.scroll = 0
@@ -149,15 +164,23 @@ class Screen:
                 self.req.error = self.last_error or EOFError()
                 self.req.event.set()
 
+    def available(self):
+        return (
+            self.mode == "read"
+            and self.ui.activity is None
+            and not self.answer_until
+            and self.host.s.pending.get("stage") != "poll"
+            and not self.host.jobs.active()
+        )
+
     async def _tick(self):
-        # L'horloge de l'animation s'appuie sur le temps monotone. On ne
-        # redessine pas une transcription immobile.
         while self.app.is_running:
             now = time.monotonic()
+            self.idle.tick(now, self.available())
             animated = (
                 self.ui.activity is not None
                 or not self.entries
-                or self.mode in ("theme", "motion", "demo")
+                or self.mode in ("theme", "motion", "demo", "read")
                 or bool(self.answer_until)
                 or bool(self.toast[0])
             )
@@ -167,7 +190,14 @@ class Screen:
                 self.toast = ("", 0.0)
             if self.answer_until and self.answer_until < now:
                 self.answer_until = 0.0
-            fps = 16 if self.ui.activity or self.mode in ("motion", "demo") or self.answer_until else 10
+            fps = (
+                16
+                if self.ui.activity
+                or self.mode in ("motion", "demo")
+                or self.answer_until
+                or self.idle.active
+                else 10
+            )
             if self.host.cfg.motion == "calme":
                 fps = 8
             await asyncio.sleep(1 / fps if animated else 0.15)
@@ -198,6 +228,8 @@ class Screen:
         )
 
         def gutter():
+            if self.idle.active:
+                return 0
             width = self.app.output.get_size().columns if self.app else 80
             return max(1, min(4, width // 28), (width - 116) // 2)
 
@@ -232,13 +264,18 @@ class Screen:
         def space(height):
             return Window(height=height, style=input_style, char=" ")
 
-        content = HSplit(
+        composer = HSplit(
             [
-                Window(Pane(self), style=paper, wrap_lines=False),
                 space(pad),
                 self.prompt_window,
                 space(pad),
                 Window(Pane(self, True), height=bottom_height, style=paper),
+            ]
+        )
+        content = HSplit(
+            [
+                Window(Pane(self), style=paper, wrap_lines=False, always_hide_cursor=True),
+                ConditionalContainer(composer, filter=Condition(lambda: not self.idle.active)),
             ]
         )
         root = VSplit([Window(width=gutter), content, Window(width=gutter)], style=paper)
@@ -247,7 +284,8 @@ class Screen:
             key_bindings=self._bindings(),
             color_depth=depth(self.ui),
             full_screen=True,
-            mouse_support=False,
+            input=ActivityInput(create_input(), self),
+            mouse_support=Condition(lambda: self.mode == "read"),
             erase_when_done=False,
             include_default_pygments_style=False,
             style=Style.from_dict({"selected-text": "reverse"}),
@@ -519,6 +557,10 @@ class Screen:
         self._menu = []
         self._query = None
         self._picker_time = time.monotonic()
+        self.idle.reset(self._picker_time)
+        if self.preview and self.available():
+            self.idle.since = self._picker_time
+        self.preview = False
         if req.mode == "demo":
             self.demo_start = self._picker_time
         self.buffer.history = self._history if req.mode == "read" else InMemoryHistory()
@@ -681,6 +723,21 @@ class Screen:
         page.draw(0, y, box.lines)
         page.draw(0, y + art_h, tail)
 
+    def _reading(self, page, p, now):
+        """Le lys reste visible dans la marge, sans recouvrir le code ni les tableaux."""
+        cfg = self.host.cfg
+        if page.w < 18 or page.h < 6:
+            return self._log(page, p)
+        wide = page.w >= 72
+        h = min(14, page.h - 1, page.w // 9) if wide else min(7, page.h // 3)
+        w = min(page.w, round(h * 2.45))
+        log = view.Sheet(page.w - w - 1 if wide else page.w, page.h if wide else page.h - h)
+        self._log(log, p)
+        page.draw(0, 0, log.lines)
+        name, t, _ = view.sequence("home", now - self.start_time, cfg.motifs.get("home"), cfg.motion)
+        art = view.artwork(p, name, w, h, t, ascii_only=cfg.tui == "ascii", fade=0.72)
+        page.draw(page.w - w if wide else (page.w - w) // 2, (page.h - h) // 2 if wide else log.h, art)
+
     def _demonstration(self, page, p, now):
         iteration = int((now - self.demo_start) // 20)
         t = (now - self.demo_start) % 20
@@ -715,6 +772,19 @@ class Screen:
         p = self.palette
         now = time.monotonic()
         sheet = view.Sheet(width, height)
+        if self.idle.active:
+            from .garden import frame
+
+            art = frame(
+                width,
+                height,
+                now - self.idle.since,
+                p,
+                ascii_only=self.host.cfg.tui == "ascii",
+                speed=self.host.cfg.motion,
+            )
+            sheet.draw((width - view.cells(art[0])) // 2, (height - len(art)) // 2, art)
+            return sheet.lines
         top = 3 if height > 15 else 2 if height >= 7 else 0
         if top:
             sheet.at(0, top - 2, view.identity(self.host, width, p))
@@ -761,7 +831,7 @@ class Screen:
             if avail > 0:
                 summary = view.Sheet(width, avail)
                 if self.entries:
-                    self._log(summary, p)
+                    self._reading(summary, p, now)
                 elif avail >= 8:
                     view.start_page(summary, p, now - self.start_time, cfg, True, short=True)
                 body.draw(0, 0, summary.lines)
@@ -779,19 +849,31 @@ class Screen:
                 log = view.Sheet(width, body.h - stage.h)
                 self._log(log, p)
                 body.draw(0, stage.h, log.lines)
+            elif mode == "read":
+                self._reading(body, p, now)
             else:
                 self._log(body, p)
         else:
             note = self.toast[0] or (
                 "Tâche en attente   /continue   /cancel" if self.host.s.pending else ""
             )
-            view.start_page(body, p, now - self.start_time, cfg, bool(self.host.client.key), message=note)
+            view.start_page(
+                body,
+                p,
+                now - self.start_time,
+                cfg,
+                bool(self.host.client.key),
+                message=note,
+                provider=self.host.client.name,
+            )
         sheet.draw(0, top, body.lines)
         return sheet.lines
 
     def footer(self, width, height):
         p = self.palette
         sheet = view.Sheet(width, height)
+        if self.idle.active:
+            return sheet.lines
         if self.mode == "theme":
             if self.picker.tab == 1:
                 action = "Entrée  seconde couleur"

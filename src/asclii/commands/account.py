@@ -12,8 +12,10 @@ from ..common import Problem, identifier, short_path, switch, timestamp
 from ..meter import PRICE_DATE, WINDOWS, dollars, limits, merged, model_name
 from ..models import (
     CATALOG,
+    DEEPSEEK,
     ENDPOINTS,
     MODELS,
+    PROVIDERS,
     SNAPSHOTS,
     catalog,
     efforts,
@@ -21,30 +23,38 @@ from ..models import (
     model_cache,
     model_info,
     normalize,
+    preferred_model,
+    provider_for,
     sort_models,
     validate_effort,
 )
 from ..processes import shell_exe
-from ..provider import APIError, OpenAI
+from ..provider import APIError, make_client
 from . import command
 
-GROUP = "OpenAI"
+GROUP = "Fournisseurs"
 
 
 @command(
     "connect",
     GROUP,
-    "Saisir et vérifier la clé OpenAI en saisie masquée",
+    "Connecter OpenAI ou DeepSeek en saisie masquée",
     "login auth key",
-    "[openai | session | status | --stdin]",
+    "[openai | deepseek] [session | status | --stdin]",
 )
 def connect(a, arg, key):
-    if arg == "status":
-        return profile(a, "", "profile")
-    if arg not in ("", "openai", "session", "--stdin"):
+    parts = arg.lower().split()
+    target = parts.pop(0) if parts and parts[0] in PROVIDERS else a.client.provider
+    if parts == ["status"]:
+        return profile(a, target, "profile")
+    if parts not in ([], ["session"], ["--stdin"]):
         raise Problem("Ne colle pas la clé après la commande. Lance /connect puis attends le champ masqué.")
-    temporary = arg == "session" or os.name != "nt"
-    if arg == "--stdin":
+    if target != a.client.provider:
+        a.idle()
+    vault = a.store.vaults[target]
+    name = PROVIDERS[target]
+    temporary = parts == ["session"] or os.name != "nt"
+    if parts == ["--stdin"]:
         if sys.stdin.isatty():
             raise Problem("Utilise /connect pour une saisie masquée.")
         token = sys.stdin.readline().strip()
@@ -52,13 +62,17 @@ def connect(a, arg, key):
         detail = (
             "Cette session seulement."
             if temporary
-            else "Enregistrement chiffré par Windows. /connect session pour une connexion temporaire."
+            else f"Enregistrement chiffré par Windows. /connect {target} session pour une connexion temporaire."
         )
-        address = "https://platform.openai.com/api-keys"
+        address = (
+            "https://platform.deepseek.com/api_keys"
+            if target == "deepseek"
+            else "https://platform.openai.com/api-keys"
+        )
         if a.ui.screen:
-            token = a.ui.ask(f"OpenAI  ·  {address}\n{detail}", secret=True)
+            token = a.ui.ask(f"{name}  ·  {address}\n{detail}", secret=True)
         else:
-            a.ui.heading("OpenAI · connexion")
+            a.ui.heading(name + " · connexion")
             a.ui.info("Crée ta clé sur " + address)
             a.ui.info(detail)
             token = a.ui.ask("Clé API", secret=True)
@@ -66,8 +80,8 @@ def connect(a, arg, key):
         return
     if len(token) < 12 or any(c.isspace() for c in token):
         raise Problem("Clé trop courte ou contenant des espaces.")
-    trial = OpenAI(token, a.cfg.organization, a.cfg.project, transport=a.client.transport)
-    a.ui.busy("Validation de la clé auprès d’OpenAI")
+    trial = make_client(target, token, a.cfg, transport=a.client.transport)
+    a.ui.busy("Validation de la clé · " + name)
     try:
         try:
             models, _ = catalog(trial, a.store.home, verify=True)
@@ -80,15 +94,16 @@ def connect(a, arg, key):
             ):
                 raise
             models = []
-        a.store.vault.save(token, temporary)
-        a.client.key = token
+        vault.save(token, temporary)
+        a.client_for(target).key = token
+        a.select_provider(target, remember=not temporary)
         a.models_seen = sort_models(models, a.s.model, a.cfg.recent_models)
         a.ui.secret = token
     finally:
         trial.close()
         a.ui.stop_busy()
     a.ui.ok(
-        f"OpenAI connecté · {len(models)} modèles visibles"
+        f"{name} connecté · {len(models)} modèles visibles"
         if models
         else "Clé restreinte enregistrée sans vérification."
     )
@@ -96,44 +111,63 @@ def connect(a, arg, key):
         a.ui.warn(
             f"{a.s.model} ne figure pas dans le catalogue de cette clé. Choisis un modèle avec /models."
         )
-    if os.getenv("OPENAI_API_KEY"):
-        a.ui.info("Au prochain lancement, OPENAI_API_KEY aura la priorité.")
+    if os.getenv(vault.env):
+        a.ui.info(f"Au prochain lancement, {vault.env} aura la priorité.")
 
 
-@command("logout", GROUP, "Oublier la clé du coffre local", "disconnect")
+@command("logout", GROUP, "Oublier la clé du fournisseur choisi", "disconnect", "[openai | deepseek]")
 def logout(a, arg, key):
-    if arg:
-        raise Problem("Utilise /logout sans argument.")
-    a.store.vault.forget()
-    a.client.key = ""
-    a.models_seen = []
-    a.ui.secret = ""
-    a.disconnect_servers()
-    a.ui.ok("Clé locale supprimée. Les sessions restent disponibles.")
-    if os.getenv("OPENAI_API_KEY"):
-        a.ui.warn("OPENAI_API_KEY reste définie dans le terminal parent.")
+    target = arg.lower() or a.client.provider
+    if target not in PROVIDERS:
+        raise Problem("Utilise /logout, /logout openai ou /logout deepseek.")
+    vault = a.store.vaults[target]
+    vault.forget()
+    if target in a.clients:
+        a.clients[target].key = ""
+        a.clients[target].rates.clear()
+    if target == a.client.provider:
+        a.models_seen = []
+        a.ui.secret = ""
+        a.disconnect_servers()
+    a.ui.ok(f"Clé locale supprimée · {PROVIDERS[target]}. Les sessions restent disponibles.")
+    if os.getenv(vault.env):
+        a.ui.warn(f"{vault.env} reste définie dans le terminal parent.")
 
 
-@command("provider", GROUP, "Afficher ou sélectionner le fournisseur", "providers", "[openai]")
+@command("provider", GROUP, "Choisir OpenAI ou DeepSeek", "providers", "[openai | deepseek]")
 def provider(a, arg, key):
-    if arg.lower() not in ("", "openai"):
-        raise Problem("Fournisseur disponible · OpenAI")
-    a.ui.ok("OpenAI · api.openai.com/v1 · /connect pour t’identifier")
+    target = arg.lower()
+    if not target:
+        target = a.ui.pick(
+            "Fournisseurs",
+            [
+                (k, f"{v} · {a.store.vaults[k].source()} · {preferred_model(k, a.cfg)}")
+                for k, v in PROVIDERS.items()
+            ],
+            selected=a.client.provider,
+        )
+        if not target:
+            return
+    a.select_provider(target)
+    hint = " · /connect " + target if not a.client.key else " · /models"
+    a.ui.ok(f"{a.client.name} · {a.s.model}" + hint)
 
 
-@command("profile", GROUP, "Voir la connexion, l’organisation et le projet", "me whoami account")
+@command(
+    "profile", GROUP, "Voir le fournisseur et la connexion", "me whoami account", "[openai | deepseek]"
+)
 def profile(a, arg, key):
-    a.ui.table(
-        ("Paramètre", "Valeur"),
-        [
-            ("Fournisseur", "OpenAI"),
-            ("Clé", a.store.vault.source()),
-            ("Organisation", a.client.organization or "Celle de la clé"),
-            ("Projet", a.client.project or "Celui de la clé"),
-            ("Modèle", a.s.model),
-        ],
-    )
-    return None
+    target = arg.lower() or a.client.provider
+    if target not in PROVIDERS:
+        raise Problem("Fournisseur inconnu. Choisis openai ou deepseek.")
+    rows = [("Fournisseur", PROVIDERS[target]), ("Clé", a.store.vaults[target].source())]
+    if target == "openai":
+        rows += [
+            ("Organisation", a.cfg.organization or "Celle de la clé"),
+            ("Projet", a.cfg.project or "Celui de la clé"),
+        ]
+    rows.append(("Modèle", a.s.model if target == a.client.provider else preferred_model(target, a.cfg)))
+    a.ui.table(("Paramètre", "Valeur"), rows)
 
 
 @command(
@@ -144,6 +178,7 @@ def profile(a, arg, key):
     "[org-id [proj_id] | reset]",
 )
 def teams(a, arg, key):
+    a.openai_only()
     if not arg:
         return profile(a, "", key)
     a.idle()
@@ -168,8 +203,9 @@ def model_line(name):
     return " · ".join(
         y
         for y in (
-            ENDPOINTS[x["api"]],
-            f"{x['window'] // 1000}k" if x.get("window") else "",
+            x.get("name") or ENDPOINTS[x["api"]],
+            "vision" if x.get("vision") else "",
+            "1M" if name in DEEPSEEK else f"{x['window'] // 1000}k" if x.get("window") else "",
             "Persistent" if is_astra(name) else "outils" if x.get("tools") else "",
             "retiré" if x.get("retired") else "déprécié" if x.get("deprecated") else "",
         )
@@ -178,9 +214,11 @@ def model_line(name):
 
 
 def list_models(a, *, show=False, all_models=False, cache=False, query="", force=False):
-    a.ui.busy("Catalogue OpenAI")
+    a.ui.busy("Catalogue " + a.client.name)
     try:
-        cached = model_cache(a.store.home, a.client.key, a.client.organization, a.client.project)
+        cached = model_cache(
+            a.store.home, a.client.key, a.client.organization, a.client.project, a.client.provider
+        )
         recent = cached.is_file() and 0 <= time.time() - cached.stat().st_mtime < 900
         ids, source = catalog(
             a.client, a.store.home, refresh=force or not (cache or recent), all_models=all_models
@@ -200,7 +238,7 @@ def list_models(a, *, show=False, all_models=False, cache=False, query="", force
     if show or not a.ui.interactive:
         a.ui.table(("Modèle", "Usage"), rows, kind="models")
     else:
-        title = "Modèles OpenAI" + ("  ·  " + source if a.ui.screen else "")
+        title = "Modèles " + a.client.name + ("  ·  " + source if a.ui.screen else "")
         chosen = a.ui.pick(title, rows, selected=a.s.model)
         if chosen:
             return model(a, chosen, "model")
@@ -228,6 +266,8 @@ def model(a, arg, key):
         a.ui.heading(target)
         a.ui.info(model_line(target))
         a.ui.info("Efforts · " + "  ".join(efforts(target)))
+        if target in DEEPSEEK:
+            a.ui.info("https://api-docs.deepseek.com/quick_start/pricing/")
         if target in MODELS or target in SNAPSHOTS:
             a.ui.info("https://developers.openai.com/api/docs/models/" + SNAPSHOTS.get(target, target))
         return
@@ -251,7 +291,7 @@ def model(a, arg, key):
         a.ui.warn("Modèle retiré du catalogue actif. La clé risque de refuser cet identifiant.")
     if variant == "persistent" and not is_astra(name):
         raise Problem("Persistent nécessite gpt-6.3-astra.")
-    if a.models_seen and name not in a.models_seen:
+    if provider_for(name) == a.client.provider and a.models_seen and name not in a.models_seen:
         a.ui.warn("Identifiant absent du dernier catalogue de ta clé. Tu peux tout de même l’essayer.")
     if is_astra(name) and variant != "persistent" and len(parts) == 2 and parts[-1] in efforts(name):
         a.s.persistent = False
@@ -322,6 +362,7 @@ def persistent(a, arg, key):
 
 @command("fast", GROUP, "Activer le niveau de service Fast facturé par OpenAI", "", "[on | off]")
 def fast(a, arg, key):
+    a.openai_only()
     a.idle()
     active = switch(arg, a.s.fast)
     if active and a.s.completion_window != "soonest":
@@ -341,6 +382,7 @@ def fast(a, arg, key):
     "daybreak", GROUP, "Choisir le programme OpenAI autorisé pour le projet", "", "[blue | off | status]"
 )
 def daybreak(a, arg, key):
+    a.openai_only()
     a.idle()
     if arg in ("", "status"):
         a.ui.info(
@@ -358,6 +400,7 @@ def daybreak(a, arg, key):
 
 @command("remote", GROUP, "Exécuter les tours Responses en arrière-plan chez OpenAI", "", "[on | off]")
 def remote(a, arg, key):
+    a.openai_only()
     a.idle()
     if model_info(a.s.model)["api"] != "responses":
         raise Problem("Cette option nécessite un modèle Responses.")
@@ -380,21 +423,24 @@ def status(a, arg, key):
             ("ID", s.short),
             ("Projet", short_path(s.cwd)),
             ("Git", a.branch or "hors dépôt"),
-            ("Clé", a.store.vault.source()),
+            ("Fournisseur", a.client.name),
+            ("Clé", a.vault.source()),
             ("Modèle", s.model + " · " + model_line(s.model)),
             ("Agent", s.agent),
             ("Autorisations", a.permission if a.toolbox().can_write else "lecture seule"),
             ("Raisonnement", "Persistent · 24 h" if s.persistent else s.effort),
             (
                 "Service",
-                "Fast"
+                "DeepSeek · tarif horaire"
+                if a.client.provider == "deepseek"
+                else "Fast"
                 if s.fast
                 else "Standard"
                 if s.completion_window != "soonest" or a.cfg.optimization == "eco"
                 else "défaut du projet",
             ),
             ("Contexte", "Éco" if a.cfg.optimization == "eco" else "Équilibré"),
-            ("Fenêtre", s.completion_window),
+            ("Fenêtre", "immédiate" if a.client.provider == "deepseek" else s.completion_window),
             ("Recherche web", "oui" if a.cfg.search else "non"),
             ("Tours", len(s.turns)),
             ("Tokens", s.usage_total()["input"] + s.usage_total()["output"]),
@@ -530,7 +576,7 @@ def usage(a, arg, key):
                     ("Extraits réduits · tour", stats.get("reduced_results", 0)),
                     ("Doublons évités · tour", stats.get("duplicate_results", 0)),
                     ("Caractères retirés · tour", stats.get("chars_saved", 0)),
-                    ("Compactions OpenAI · tour", stats.get("compactions", 0)),
+                    ("Compactions distantes · tour", stats.get("compactions", 0)),
                     ("Réductions locales · tour", stats.get("local_folds", 0)),
                 ]
             )
@@ -544,9 +590,45 @@ def usage(a, arg, key):
             pending=pending,
             estimate_usd=cost / 1_000_000_000 if u["requests"] > missing else None,
         )
-    a.ui.info(
-        f"Estimation locale au {PRICE_DATE} · barème texte, hors médias, options et taxes. Facturation · https://platform.openai.com/usage"
-    )
+    a.ui.info(f"Estimation locale au {PRICE_DATE} · barème texte, hors médias, options et taxes.")
+    if a.client.provider == "deepseek" or arg in ("project", "all"):
+        a.ui.info(
+            "DeepSeek · heures UTC, hors exceptions des jours fériés chinois · https://platform.deepseek.com/usage"
+        )
+    if a.client.provider == "openai" or arg in ("project", "all"):
+        a.ui.info("OpenAI · https://platform.openai.com/usage")
+
+
+@command(
+    "update",
+    "Système",
+    "Vérifier ou installer la dernière version stable depuis GitHub",
+    "upgrade maj",
+    "[status | check | now | on | off]",
+)
+def update(a, arg, key):
+    if arg in ("on", "off"):
+        a.cfg.auto_update = arg == "on"
+        a.configure()
+        a.updates.wake.set()
+        if arg == "on" and not a.updates.root:
+            a.ui.info(
+                "L’installation Windows active les mises à jour automatiques. La copie de développement reste indépendante."
+            )
+        if arg == "on" and os.getenv("ASCLII_NO_UPDATE") == "1":
+            a.ui.warn("ASCLII_NO_UPDATE=1 désactive la vérification pour ce lancement.")
+        arg = "status"
+    if arg == "status":
+        a.ui.table(("Mises à jour", "État"), a.updates.status(), kind="updates")
+        return
+    if arg not in ("", "check", "now"):
+        raise Problem("Utilise /update, /update check, /update status, /update on ou /update off.")
+    a.ui.busy("GitHub · vérification des versions stables")
+    try:
+        message = a.updates.check(install=arg != "check")
+    finally:
+        a.ui.stop_busy()
+    a.ui.ok(message)
 
 
 def diagnostics(a):
@@ -563,12 +645,15 @@ def diagnostics(a):
             else shutil.which("asclii.exe") or shutil.which("asclii") or "non installée dans le PATH",
         ),
         ("Données", str(a.store.home)),
-        ("Clé", a.store.vault.source()),
+        ("Fournisseur", a.client.name),
+        ("Clé", a.vault.source()),
         (
             "Catalogue",
-            str(len(MODELS)) + " modèles + " + str(len(SNAPSHOTS)) + " versions · " + CATALOG["date"],
+            " · ".join(DEEPSEEK)
+            if a.client.provider == "deepseek"
+            else str(len(MODELS)) + " modèles + " + str(len(SNAPSHOTS)) + " versions · " + CATALOG["date"],
         ),
-        ("Fournisseur", "OpenAI Responses"),
+        ("API", a.client.root + "responses"),
         ("Sortie", sys.stdout.encoding or "inconnue"),
         (
             "Commandes",
@@ -592,7 +677,7 @@ def doctor(a, arg, key):
     if key == "debug-config":
         rows += [
             ("Fichier", str(a.store.home / "config.json")),
-            ("Variable de clé", "présente" if os.getenv("OPENAI_API_KEY") else "absente"),
+            ("Variable de clé", "présente" if os.getenv(a.vault.env) else "absente"),
             ("Modèle enregistré", a.cfg.model),
             ("Modèle du tour", a.s.model),
         ]

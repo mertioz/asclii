@@ -53,7 +53,7 @@ def sessions(a, arg, key):
     all_chats = arg in ("all", "archived")
     items = a.store.recent(None if all_chats else a.ws.root, archived, limit=120)
     if arg and not all_chats:
-        items = [s for s in items if arg.lower() in (s.name + " " + s.id).lower()]
+        items = [s for s in items if arg.lower() in (s.name + " " + s.id + " " + s.model).lower()]
     if not items:
         a.ui.info("Aucune discussion trouvée. /sessions all pour tous les dossiers.")
         return
@@ -62,6 +62,8 @@ def sessions(a, arg, key):
             s.short,
             ("◷ " if s.pending else "")
             + s.name
+            + " · "
+            + s.model
             + " · "
             + s.root.name
             + " · "

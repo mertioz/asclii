@@ -1,4 +1,4 @@
-"""Transport OpenAI. Aucun hôte arbitraire, aucune redirection de l'en-tête Bearer."""
+"""Transports Responses. Les hôtes et les routes sont fixes, les clés ne suivent aucune redirection."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import truststore
 
 from . import __version__
 from .common import Problem, clip, redact, safe_text
-from .models import is_astra, model_info, normalize, validate_effort
+from .models import FLASH, is_astra, model_info, normalize, provider_for, validate_effort
 
 API_ROOT = "https://api.openai.com/v1/"
 BUSY = {"queued", "in_progress", "cancelling"}
@@ -51,13 +51,16 @@ def stream_events(lines: Iterable[str]):
         yield json.loads("\n".join(data))
 
 
-class OpenAI:
+class ResponsesClient:
+    provider = "openai"
     name = "OpenAI"
+    root = API_ROOT
+    env = "OPENAI_API_KEY"
 
     def __init__(self, key: str = "", organization: str = "", project: str = "", *, transport=None):
         self.key = key.strip()
-        self.organization = organization
-        self.project = project
+        self.organization = organization if self.provider == "openai" else ""
+        self.project = project if self.provider == "openai" else ""
         self.transport = transport
         self._lock = threading.Lock()
         self._http = None
@@ -67,6 +70,8 @@ class OpenAI:
     def headers(self) -> dict:
         self.require_key()
         h = {"Authorization": "Bearer " + self.key, "User-Agent": f"asclii/{__version__}"}
+        if self.provider != "openai":
+            return h
         for field, value in (("OpenAI-Organization", self.organization), ("OpenAI-Project", self.project)):
             if value:
                 if not re.fullmatch(r"[\w.-]{1,150}", value, flags=re.ASCII):
@@ -76,7 +81,9 @@ class OpenAI:
 
     def require_key(self):
         if not self.key:
-            raise Problem("Connecte OpenAI avec /connect ou définis OPENAI_API_KEY dans PowerShell.")
+            raise Problem(
+                f"Connecte {self.name} avec /connect {self.provider} ou définis {self.env} dans PowerShell."
+            )
         if not self.key.isascii() or any(ord(c) < 33 or ord(c) > 126 for c in self.key):
             raise Problem("Clé invalide. Saisis uniquement la clé dans /connect.")
 
@@ -92,7 +99,8 @@ class OpenAI:
         msg = clip(safe_text(redact(str(error.get("message", "")), self.key)), 800)
         hint = {
             400: "Vérifie le modèle et les options dans /status.",
-            401: "Clé refusée. Vérifie /connect ou OPENAI_API_KEY.",
+            401: f"Clé refusée. Vérifie /connect {self.provider} ou {self.env}.",
+            402: "Solde insuffisant. Vérifie les crédits du compte.",
             403: "Accès refusé pour cette clé, ce projet ou ce modèle.",
             404: "Ressource indisponible. /models actualise les modèles accessibles.",
             413: "Contexte trop volumineux. Utilise /compact ou réduis les fichiers joints.",
@@ -106,18 +114,21 @@ class OpenAI:
             hint = "Réduis les pièces jointes et utilise /compact."
         if status == 401:
             msg = ""
-        label = "OpenAI" + (f" {status}" if status else "") + (f" · {safe_text(code)}" if code else "")
+        label = self.name + (f" {status}" if status else "") + (f" · {safe_text(code)}" if code else "")
+        label, ref = redact(label, self.key), redact(safe_text(ref), self.key)
         return APIError("  ".join(s for s in (label, hint, msg, ref) if s), status, code)
 
     @contextmanager
     def _connection(self, method: str, path: str, **kwargs):
         if not re.fullmatch(r"[-a-zA-Z0-9_/]+", path) or path.startswith("/"):
             raise Problem("Route API invalide.")
+        if self.provider == "deepseek" and (method, path) not in {("GET", "models"), ("POST", "responses")}:
+            raise Problem("Cette fonctionnalité nécessite /provider openai.")
         headers = self.headers
         with self._lock:
             if not self._http:
                 self._http = httpx.Client(
-                    base_url=API_ROOT,
+                    base_url=self.root,
                     verify=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT),
                     follow_redirects=False,
                     timeout=httpx.Timeout(600, connect=15, write=90, pool=30),
@@ -141,13 +152,13 @@ class OpenAI:
                 yield resp
         except httpx.TimeoutException as ex:
             raise APIError(
-                "OpenAI ne répond plus. Vérifie ta connexion. Aucun envoi payant relancé automatiquement."
+                f"{self.name} ne répond plus. Vérifie ta connexion. Aucun envoi payant relancé automatiquement."
             ) from ex
         except httpx.HTTPError as ex:
             detail = clip(safe_text(redact(str(ex), self.key)), 260)
-            raise APIError(f"Connexion OpenAI interrompue ({type(ex).__name__}) · {detail}") from ex
+            raise APIError(f"Connexion {self.name} interrompue ({type(ex).__name__}) · {detail}") from ex
         except (json.JSONDecodeError, UnicodeDecodeError) as ex:
-            raise APIError("Réponse OpenAI illisible. Le flux a peut-être été interrompu.") from ex
+            raise APIError(f"Réponse {self.name} illisible. Le flux a peut-être été interrompu.") from ex
 
     def request(self, method: str, path: str, *, binary=False, **kwargs) -> Any:
         with self._connection(method, path, **kwargs) as resp:
@@ -156,7 +167,7 @@ class OpenAI:
                 return raw
             result = resp.json()
             if not isinstance(result, dict):
-                raise APIError("Réponse OpenAI inattendue.")
+                raise APIError(f"Réponse {self.name} inattendue.")
             if result.get("error") and not result.get("status"):
                 raise self._error(result["error"])
             return result
@@ -180,6 +191,8 @@ class OpenAI:
         return sorted(set(ids))
 
     def response(self, body: dict, delta: Callable[[str], None]) -> dict:
+        if provider_for(body.get("model", "")) != self.provider:
+            raise Problem("Le modèle ne correspond pas au fournisseur connecté.")
         if not body.get("stream"):
             return self.request("POST", "responses", json=body)
         with self._connection("POST", "responses", json=body) as resp:
@@ -204,6 +217,15 @@ class OpenAI:
                     return event["response"]
         raise APIError("Flux interrompu avant confirmation. Réponse partielle non validée.")
 
+
+class DeepSeek(ResponsesClient):
+    provider = "deepseek"
+    name = "DeepSeek"
+    root = "https://api.deepseek.com/"
+    env = "DEEPSEEK_API_KEY"
+
+
+class OpenAI(ResponsesClient):
     def retrieve(self, rid: str) -> dict:
         return self.request("GET", "responses/" + required_id(rid), timeout=45)
 
@@ -281,6 +303,37 @@ class OpenAI:
         }
 
 
+def make_client(provider, key, cfg, *, transport=None):
+    if provider == "deepseek":
+        return DeepSeek(key, transport=transport)
+    if provider == "openai":
+        return OpenAI(key, cfg.organization, cfg.project, transport=transport)
+    raise Problem("Fournisseur inconnu.")
+
+
+def deepseek_body(model, instructions, items, tools, options):
+    """Liste positive des paramètres de /responses. L'historique reste géré localement."""
+    if any(options.get(k) for k in ("persistent", "remote", "fast", "daybreak")) or options.get(
+        "window"
+    ) in ("2h", "8h"):
+        raise Problem("Persistent, Fast, Daybreak et l’exécution distante nécessitent OpenAI.")
+    body = {"model": model, "input": items, "stream": True}
+    if instructions:
+        body["instructions"] = instructions
+    if options.get("max_output_tokens"):
+        body["max_output_tokens"] = options["max_output_tokens"]
+    effort = options.get("effort", "auto")
+    validate_effort(model, effort)
+    if effort != "auto":
+        body["reasoning"] = {"effort": effort}
+    specs = [tool for tool in tools if tool["type"] == "function"]
+    if options.get("search"):
+        specs.append({"type": "deepseek_web_search" if model == FLASH else "web_search"})
+    if specs:
+        body["tools"] = specs
+    return body
+
+
 def response_body(
     *,
     model: str,
@@ -291,6 +344,10 @@ def response_body(
     previous: str = "",
 ) -> dict:
     model = normalize(model)
+    if provider_for(model) == "deepseek":
+        if previous:
+            raise Problem("DeepSeek attend l’historique local, sans identifiant de reprise distant.")
+        return deepseek_body(model, instructions, items, tools, options)
     info = model_info(model)
     effort = options.get("effort", "auto")
     persistent = options.get("persistent", False)

@@ -6,7 +6,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from .models import model_info
+from .models import model_info, provider_for
 
 LIGHT = re.compile(
     r"(?:salut|bonjour|bonsoir|hello|hi|hey|coucou|merci(?: beaucoup)?|thanks|thank you|bonne journée|à bientôt|au revoir|ça va|comment vas[- ]tu)[\s.!?…]*",
@@ -341,7 +341,13 @@ def fold_plain_batches(p):
     """Anciennes API sans compaction native. Ne jamais découper un groupe appel/résultat."""
     if not p.get("base_count") or p.get("previous") or p["options"].get("compaction"):
         return
-    if not p.get("chat") and model_info(p["model"]).get("reasoning"):
+    # DeepSeek est sans état. Seuls des groupes entiers (raisonnement, appels,
+    # résultats) sont remplacés. Aucune trace de raisonnement dans le résumé.
+    if (
+        not p.get("chat")
+        and model_info(p["model"]).get("reasoning")
+        and provider_for(p["model"]) != "deepseek"
+    ):
         return
     items = p["items"]
     groups = p.setdefault("batch_ends", [])

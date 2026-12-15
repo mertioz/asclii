@@ -13,10 +13,16 @@ from .common import ASTRA, Problem, atomic_write, redact, safe_text
 HELP = """Démarrage
   asclii                                ouvrir le terminal interactif
   asclii demo                           voir les animations en boucle, sans appel API
+  asclii veille                         voir la floraison en plein écran
   asclii themes                         prévisualiser et composer une palette
   asclii login                          enregistrer la clé en saisie masquée
+  asclii login deepseek                 connecter DeepSeek et choisir Flash
+  asclii -p deepseek models             lister les modèles DeepSeek
+  asclii -m deepseek-v4-pro             ouvrir Pro pour cette session
   asclii models                         lister les modèles de ta clé
   asclii doctor --online                vérifier l’accès au catalogue
+  asclii update                         installer la dernière version stable
+  asclii update status                  afficher le suivi des mises à jour
   asclii resume --last                  revenir à la dernière discussion du dossier
   asclii exec -a plan "Analyse ce code"
   asclii --eco                          contexte resserré sur le modèle choisi
@@ -40,7 +46,7 @@ def parser():
     p = Parser(
         prog="asclii",
         usage="asclii [options] [exec | resume | login | models | doctor | /commande] [demande]",
-        description="ASCLII  ·  agents OpenAI pour PowerShell",
+        description="ASCLII  ·  agents OpenAI et DeepSeek pour PowerShell",
         add_help=False,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=HELP,
@@ -74,8 +80,14 @@ def parser():
         help="afficher la version",
     )
     p.add_argument("-C", "--cd", "--cwd", metavar="DOSSIER", help="choisir le projet")
-    p.add_argument("-m", "--model", help="modèle OpenAI ou alias astra, sol, terra, luna")
-    p.add_argument("-p", "--provider", default="openai", help="fournisseur (openai)")
+    p.add_argument("-m", "--model", help="identifiant API ou alias astra, sol, terra, luna, flash")
+    p.add_argument(
+        "-p",
+        "--provider",
+        type=str.lower,
+        choices=("openai", "deepseek"),
+        help="fournisseur pour cette session",
+    )
     p.add_argument(
         "-a",
         "--agent",
@@ -151,12 +163,10 @@ def parser():
 def run(opt):
     from .application import App
     from .context import attach
-    from .models import is_astra, normalize, validate_effort
+    from .models import is_astra, normalize, preferred_model, provider_for, validate_effort
     from .state import Session, Store, data_home
     from .ui import UI
 
-    if opt.provider.lower() != "openai":
-        raise Problem("Fournisseur disponible · OpenAI.")
     cwd = Path(opt.cd or os.getcwd()).expanduser().resolve(strict=True)
     words = list(opt.words)
     op = words[0].lower() if words else ""
@@ -204,8 +214,17 @@ def run(opt):
         session.archived = False
     else:
         session = Session(str(cwd), cfg.model, cfg.effort)
-    if opt.model:
-        session.model = normalize(opt.model)
+    target_model = normalize(opt.model) if opt.model else session.model
+    if opt.provider and provider_for(target_model) != opt.provider:
+        if opt.model:
+            raise Problem("Le modèle et --provider ne correspondent pas.")
+        target_model = preferred_model(opt.provider, cfg)
+    if resume and provider_for(target_model) != provider_for(session.model):
+        raise Problem(
+            "Cette session appartient à un autre fournisseur. Démarre un nouveau fil sans --resume."
+        )
+    if opt.model or target_model != session.model:
+        session.model = target_model
         session.effort = "auto"
     if opt.agent == "persistent":
         opt.persistent = True
@@ -219,7 +238,7 @@ def run(opt):
         session.persistent = False
     if opt.persistent and opt.effort:
         raise Problem("Persistent ne se combine pas avec --effort. Choisis l’une de ces options.")
-    if opt.persistent and not opt.model and not resume:
+    if opt.persistent and not opt.model and not resume and provider_for(session.model) == "openai":
         session.model = ASTRA
         session.effort = "auto"
     if opt.persistent is not None:
@@ -228,6 +247,8 @@ def run(opt):
         raise Problem("Persistent nécessite gpt-6.3-astra.")
     if opt.fast:
         session.fast = True
+    if provider_for(session.model) == "deepseek" and (session.fast or opt.background):
+        raise Problem("Fast et l’exécution distante nécessitent OpenAI.")
     if opt.window:
         session.completion_window = opt.window
     if session.completion_window != "soonest":
@@ -282,10 +303,15 @@ def run(opt):
             "connect": "connect",
             "logout": "logout",
             "doctor": "doctor",
+            "update": "update",
+            "upgrade": "update",
             "theme": "theme",
             "themes": "themes",
             "animations": "animations",
             "demo": "demo",
+            "veille": "veille",
+            "idle": "veille",
+            "screensaver": "veille",
             "models": "models",
             "model": "model",
             "agents": "agents",
@@ -307,6 +333,7 @@ def run(opt):
             "version": "about",
             "plan": "plan",
             "providers": "provider",
+            "provider": "provider",
             "parallel": "parallel",
             "spawn": "spawn",
         }
@@ -378,11 +405,31 @@ def main():
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     try:
+        if sys.argv[1:] == ["--verify-install"]:
+            # Test local de l'installateur, avant le changement de version active.
+            from .commands import load_commands
+            from .garden import frame
+            from .models import MODELS
+            from .motion import _cached_flower
+            from .palette import THEMES
+            from .screen import Screen
+
+            if not (
+                Screen
+                and ASTRA in MODELS
+                and _cached_flower(12)
+                and frame(44, 14, 4, THEMES["carmin"])
+                and "update" in load_commands().commands
+            ):
+                raise Problem("Installation incomplète.")
+            print("asclii " + __version__)
+            return 0
         return run(parser().parse_intermixed_args())
     except KeyboardInterrupt:
         return 130
     except Exception as ex:
         if os.getenv("ASCLII_DEBUG") == "1":
             raise
-        print("asclii · " + redact(safe_text(str(ex)), os.getenv("OPENAI_API_KEY", "")), file=sys.stderr)
+        message = redact(safe_text(str(ex)), os.getenv("OPENAI_API_KEY", ""))
+        print("asclii · " + redact(message, os.getenv("DEEPSEEK_API_KEY", "")), file=sys.stderr)
         return 1

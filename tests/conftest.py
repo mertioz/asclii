@@ -31,6 +31,7 @@ def env(tmp_path, monkeypatch):
     home = tmp_path / "local"
     monkeypatch.setenv("ASCLII_HOME", str(home))
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     root = tmp_path / "démo avec espaces"
     root.mkdir()
     store = Store(home)

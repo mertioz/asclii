@@ -31,8 +31,8 @@ from .efficiency import (
     text_bytes_of,
 )
 from .meter import WINDOWS, guard, model_name
-from .models import efforts, model_info, normalize, validate_effort
-from .provider import BUSY, APIError, OpenAI, output_text, required_id, response_body
+from .models import efforts, model_info, normalize, provider_for, validate_effort
+from .provider import BUSY, APIError, ResponsesClient, output_text, required_id, response_body
 from .results import attachment_excerpt, record_round, reduce_result, saved_page, stuck
 from .state import Session, Store
 from .tools import Toolbox, action_label
@@ -55,8 +55,10 @@ MUTATIONS = {
 }
 
 
-def account_signature(client: OpenAI):
-    return fingerprint((client.key + "\0" + client.organization + "\0" + client.project).encode())
+def account_signature(client: ResponsesClient):
+    # Conserver les signatures des journaux OpenAI déjà enregistrés.
+    prefix = "" if client.provider == "openai" else client.provider + "\0"
+    return fingerprint((prefix + client.key + "\0" + client.organization + "\0" + client.project).encode())
 
 
 def tool_output(call: dict, result: str, chat: bool):
@@ -142,7 +144,7 @@ def input_for(text: str, attachments: list[dict], chat: bool):
 
 
 class Engine:
-    def __init__(self, store: Store, client: OpenAI, ui, box: Toolbox, extensions):
+    def __init__(self, store: Store, client: ResponsesClient, ui, box: Toolbox, extensions):
         self.store = store
         self.client = client
         self.ui = ui
@@ -203,6 +205,19 @@ class Engine:
         opts = policy(self.cfg, s.model)
         web = (search or self.cfg.search) and not quick
         remote = s.remote or detach or window != "soonest"
+        if provider_for(s.model) != self.client.provider:
+            raise Problem("Modèle et fournisseur incompatibles.")
+        if self.client.provider == "deepseek":
+            if remote or s.persistent or s.fast or s.daybreak:
+                raise Problem("Exécution distante, Persistent, Fast et Daybreak nécessitent OpenAI.")
+            for part in attachments or []:
+                if part["type"] == "input_image":
+                    if not info.get("vision"):
+                        raise Problem("Pour joindre une image, utilise /model deepseek-flash.")
+                elif part["type"] != "text":
+                    raise Problem(
+                        "Sur DeepSeek, joins un fichier texte ou une image avec Flash. Les PDF et l’audio ne sont pas envoyés."
+                    )
         if chat and (remote or s.persistent or web or s.daybreak):
             raise Problem("Cette option requiert un modèle Responses. Consulte /model.")
         if quick and (
@@ -445,8 +460,11 @@ class Engine:
         p = s.pending
         if not p:
             raise Problem("Aucune tâche à reprendre.")
-        if p["account"] != account_signature(self.client):
-            raise Problem("Reprends la connexion et le projet OpenAI d’origine pour continuer ce tour.")
+        if (
+            p["account"] != account_signature(self.client)
+            or provider_for(p["model"]) != self.client.provider
+        ):
+            raise Problem("Reprends la connexion et le projet d’origine pour continuer ce tour.")
         self.box.observed = {Path(k): v for k, v in p.get("observed", {}).items()}
         if p.get("stage") == "submitting":
             if not self.ui.confirm(
@@ -485,7 +503,7 @@ class Engine:
                                 "Contexte distant expiré. Reprise depuis le journal local sans répéter les outils."
                             )
                             continue
-                        if err.status in (400, 401, 403, 404, 409, 413, 422, 429):
+                        if err.status in (400, 401, 402, 403, 404, 409, 413, 422, 429):
                             p["stage"] = "send"
                             if not p["count"]:
                                 s.pending = {}
@@ -546,7 +564,8 @@ class Engine:
         status = result.get("status", "")
         s.account(
             result.get("usage"),
-            model=result.get("model") or p["model"],
+            model=p["model"] if self.client.provider == "deepseek" else result.get("model") or p["model"],
+            at=result.get("created_at"),
             tier=result.get("service_tier") or ("fast" if p["options"].get("fast") else "default"),
             window=(result.get("background_options") or {}).get("completion_window")
             or p["options"].get("window", "soonest"),
@@ -568,12 +587,16 @@ class Engine:
             if item.get("type") == "reasoning_deadline":
                 p["deadline"] = item["deadline"]
                 self.ui.info("Persistent · échéance " + p["deadline"])
-            elif item.get("type") == "reasoning" and p["options"].get("thinking"):
+            elif (
+                item.get("type") == "reasoning"
+                and self.client.provider == "openai"
+                and p["options"].get("thinking")
+            ):
                 for entry in item.get("summary", []):
                     if entry.get("text"):
                         self.ui.info("Synthèse OpenAI · " + redact(entry["text"], self.client.key))
             elif item.get("type") == "web_search_call":
-                self.ui.action("Recherche web OpenAI")
+                self.ui.action("Recherche web " + self.client.name)
         output = result.get("output", [])
         # La compaction fournie par l'API est le seul point sûr pour abandonner
         # une partie du préfixe contenant du raisonnement en cours.

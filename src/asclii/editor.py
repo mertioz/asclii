@@ -20,7 +20,7 @@ from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.styles import Style
 
 from .common import redact
-from .models import MODELS, efforts
+from .models import DEEPSEEK, MODELS, PROVIDERS, efforts, provider_for
 from .palette import available
 from .ui import PETS
 
@@ -149,10 +149,22 @@ class Suggestions(Completer):
         if value.startswith("/"):
             base, _, arg = value[1:].partition(" ")
             canonical = app.registry.canonical(base)
-            if canonical in ("connect", "login"):
+            if canonical == "connect" and len(arg.split()) > 1:
                 return
             choices = {
-                "model": app.models_seen or list(dict.fromkeys([*app.cfg.recent_models, *MODELS.keys()])),
+                "model": app.models_seen
+                or list(
+                    dict.fromkeys(
+                        [
+                            *(m for m in app.cfg.recent_models if provider_for(m) == app.client.provider),
+                            *(DEEPSEEK if app.client.provider == "deepseek" else MODELS),
+                        ]
+                    )
+                ),
+                "connect": [*PROVIDERS, "session", "status"],
+                "provider": list(PROVIDERS),
+                "update": ["status", "check", "now", "on", "off"],
+                "logout": list(PROVIDERS),
                 "agent": list(app.ext.agents),
                 "agents": list(app.ext.agents),
                 "theme": [
@@ -167,6 +179,7 @@ class Suggestions(Completer):
                 ],
                 "animations": [
                     "demo",
+                    "veille",
                     "accueil",
                     "réflexion",
                     "réponse",

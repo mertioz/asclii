@@ -519,6 +519,10 @@ def painting(
     if name not in ("onde", "infini", "helice"):
         energy = 0.5
     cells = _raster(name, w, h, tick, max(0, min(8, round(energy * 8))), ascii_only)
+    return colorize(cells, palette, fade)
+
+
+def colorize(cells, palette, fade=1.0):
     result = []
     ramp = palette.ramp
     for row in cells:

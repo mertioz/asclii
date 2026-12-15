@@ -1,6 +1,6 @@
 # Commandes ASCLII
 
-Le terminal propose **116 commandes** et **136 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
+Le terminal propose **118 commandes** et **140 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
 
 Les crochets signalent les arguments facultatifs. Les commandes personnelles s’ajoutent à cette liste.
 
@@ -13,27 +13,28 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/feedback [commentaire]` | Créer un ZIP de diagnostic local, sans conversation ni clé | — |
 | `/help [nom \| recherche]` | Voir les commandes et chercher par mot-clé | `/?` `/commands` `/h` |
 | `/reload` | Relire la configuration, les agents, commandes et compétences | — |
+| `/update [status \| check \| now \| on \| off]` | Vérifier ou installer la dernière version stable depuis GitHub | `/upgrade` `/maj` |
 | `/warnings [clear]` | Voir les derniers avertissements de ce terminal | `/errors` |
 
-## OpenAI
+## Fournisseurs
 
 | Commande | Fonction | Alias |
 | --- | --- | --- |
 | `/budget [nombre \| tokens N \| usd montant \| off]` | Régler les pauses par appels, tokens et coût estimé de cette session | `/max-steps` |
-| `/connect [openai \| session \| status \| --stdin]` | Saisir et vérifier la clé OpenAI en saisie masquée | `/login` `/auth` `/key` |
+| `/connect [openai \| deepseek] [session \| status \| --stdin]` | Connecter OpenAI ou DeepSeek en saisie masquée | `/login` `/auth` `/key` |
 | `/daybreak [blue \| off \| status]` | Choisir le programme OpenAI autorisé pour le projet | — |
 | `/eco [on \| off \| status]` | Réduire le contexte et l’effort automatique sans changer de modèle | `/economy` |
 | `/effort [auto \| none \| minimal \| low \| medium \| high \| xhigh \| max \| persistent]` | Régler l’effort du modèle | `/reasoning` `/variant` `/variants` `/think` |
 | `/fast [on \| off]` | Activer le niveau de service Fast facturé par OpenAI | — |
-| `/logout` | Oublier la clé du coffre local | `/disconnect` |
+| `/logout [openai \| deepseek]` | Oublier la clé du fournisseur choisi | `/disconnect` |
 | `/model [identifiant [effort] \| list \| all \| info \| refresh \| search texte]` | Choisir un modèle ou parcourir le catalogue de la clé | `/models` |
 | `/persistent [on \| off \| status]` | Activer le raisonnement Persistent natif d’Astra | `/persist` |
-| `/profile` | Voir la connexion, l’organisation et le projet | `/me` `/whoami` `/account` |
-| `/provider [openai]` | Afficher ou sélectionner le fournisseur | `/providers` |
+| `/profile [openai \| deepseek]` | Voir le fournisseur et la connexion | `/me` `/whoami` `/account` |
+| `/provider [openai \| deepseek]` | Choisir OpenAI ou DeepSeek | `/providers` |
 | `/remote [on \| off]` | Exécuter les tours Responses en arrière-plan chez OpenAI | — |
 | `/status` | Afficher le contexte et les réglages de la session | `/info` |
 | `/teams [org-id [proj_id] \| reset]` | Choisir les en-têtes organisation et projet OpenAI | `/team` `/org` `/orgs` `/project` |
-| `/thinking [on \| off \| effort]` | Demander les résumés de raisonnement fournis par OpenAI | `/toggle-thinking` |
+| `/thinking [on \| off \| effort]` | Régler la réflexion DeepSeek ou les synthèses de raisonnement OpenAI | `/toggle-thinking` |
 | `/usage [last \| all \| project]` | Voir le coût indicatif, les tokens et les lectures et écritures du cache | `/cost` `/stats` `/tokens` `/limits` |
 | `/window [soonest \| 2h \| 8h]` | Choisir une fenêtre différée OpenAI pour les tâches compatibles | `/delai` |
 
@@ -60,7 +61,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/subagents [id]` | Retrouver et ouvrir les agents lancés depuis ce fil | `/children` |
 | `/test [objectif]` | Confier la validation à l’agent de tests | `/tests` |
 | `/todos` | Retrouver le dernier plan présenté par l’agent | `/todo` `/tasks` `/progress` |
-| `/web [on \| off \| demande]` | Activer la recherche OpenAI ou lancer une recherche ponctuelle | `/search-web` |
+| `/web [on \| off \| demande]` | Activer la recherche web ou lancer une recherche ponctuelle | `/search-web` |
 
 ## Projet
 
@@ -128,7 +129,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 
 | Commande | Fonction | Alias |
 | --- | --- | --- |
-| `/animations [demo \| normal \| calme \| rapide \| reset \| accueil, réflexion, réponse ou outils puis objet]` | Choisir les objets animés et leur vitesse | `/animation` `/motion` `/objets` `/demo` |
+| `/animations [demo \| veille \| normal \| calme \| rapide \| reset \| accueil, réflexion, réponse ou outils puis objet]` | Choisir les objets animés et leur vitesse | `/animation` `/motion` `/objets` `/demo` |
 | `/caffeinate [on \| off]` | Garder Windows éveillé pendant un tour | `/caffenate` `/awake` |
 | `/config [propriété valeur]` | Consulter ou modifier la configuration utilisateur | `/settings` `/prefs` |
 | `/experimental` | Voir les options activables et leurs effets | `/features` |
@@ -141,6 +142,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/timestamps [on \| off]` | Afficher l’heure des événements | `/toggle-timestamps` |
 | `/title [texte avec {project} {agent} {model} \| off \| reset]` | Définir le titre de la fenêtre PowerShell | — |
 | `/tui [rich \| ascii \| plain]` | Changer l’affichage du terminal | — |
+| `/veille` | Voir le lys en pleine floraison et ses métamorphoses | `/idle` `/screensaver` |
 | `/vim [on \| off]` | Basculer entre l’édition Vim et Emacs | — |
 
 ## Extensions

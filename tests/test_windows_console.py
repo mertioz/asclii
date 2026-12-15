@@ -30,8 +30,9 @@ class Terminal:
             "TERM": "xterm-256color",
             "PYTHONUTF8": "1",
             "ASCLII_HOME": str(tmp_path / "data"),
+            "ASCLII_NO_UPDATE": "1",
         }
-        for key in ("OPENAI_API_KEY", "ASCLII_DEBUG", "NO_COLOR", "PYTHONPATH"):
+        for key in ("OPENAI_API_KEY", "DEEPSEEK_API_KEY", "ASCLII_DEBUG", "NO_COLOR", "PYTHONPATH"):
             env.pop(key, None)
         if not colors:
             env["NO_COLOR"] = "1"
@@ -122,6 +123,42 @@ def test_masked_login_stream_and_approval(tmp_path):
         terminal.done()
     finally:
         terminal.close()
+
+
+def test_deepseek_connect_pick_and_restart(tmp_path):
+    argv = [sys.executable, str(Path(__file__).with_name("console_fixture.py"))]
+    term = Terminal(tmp_path, argv, colors=True)
+    try:
+        term.expect("Décris ta tâche")
+        term.send("/connect deepseek\r")
+        term.expect("Clé API")
+        term.send("test-deepseek-key-0123456789\r")
+        term.wait_screen(
+            lambda s: "DeepSeek connecté" in s and "deepseek-flash" in s and "Décris ta tâche" in s
+        )
+        term.send("/models\r")
+        term.expect("Modèles DeepSeek")
+        term.send("pro\r")
+        term.wait_screen(lambda s: "deepseek-v4-pro" in s and "Décris ta tâche" in s)
+        term.send("Test de la connexion\r")
+        term.expect("Réponse simulée avec Pro")
+        term.wait_screen(lambda s: "15 tok" in s and "Décris ta tâche" in s)
+        assert "test-deepseek-key" not in term.raw
+        term.done()
+    finally:
+        term.close()
+    term = Terminal(tmp_path, argv, colors=True)
+    try:
+        term.expect("Décris ta tâche")
+        assert "deepseek-v4-pro" in term.snapshot() and "● DeepSeek" in term.snapshot()
+        term.send("/provider openai\r")
+        term.wait_screen(lambda s: "○ OpenAI" in s and "gpt-6.3-astra" in s and "Décris ta tâche" in s)
+        term.send("/logout deepseek\r")
+        term.expect("Clé locale supprimée")
+        term.done()
+        assert not (tmp_path / "data" / "deepseek.dpapi").exists()
+    finally:
+        term.close()
 
 
 def test_terminal_palette_and_colors(tmp_path):
@@ -317,6 +354,49 @@ def test_economy_controls_without_network(tmp_path):
             )
             assert "Traceback" not in visible
         assert re.search(r"Appels avec réponse\s+0", visible)
+        term.done()
+    finally:
+        term.close()
+
+
+def test_idle_preview_after_messages_and_mouse_wake(tmp_path):
+    target = os.getenv("ASCLII_TEST_EXE")
+    term = Terminal(tmp_path, [target] if target else [sys.executable, "-m", "asclii"], colors=True)
+
+    def only_garden(screen):
+        return all(c.isspace() or 0x2800 <= ord(c) <= 0x28FF for c in screen) and len(screen.strip()) > 100
+
+    try:
+        term.expect("Décris ta tâche")
+        term.send("/provider deepseek\r")
+        term.wait_screen(lambda s: "○ DeepSeek" in s and "deepseek-flash" in s and "Décris ta tâche" in s)
+        term.send("/usage\r")
+        term.expect("Appels avec réponse")
+        term.wait_screen(
+            lambda s: (
+                "Appels avec réponse" in s
+                and "Décris ta tâche" in s
+                and any(0x2800 <= ord(c) <= 0x28FF for c in s)
+            )
+        )
+        before = _geometry(term)
+        time.sleep(0.55)
+        assert before != _geometry(term)
+        term.send("/veille\r")
+        initial = term.wait_screen(only_garden)
+        term.wait_screen(lambda s: only_garden(s) and s != initial)
+        term.send("xy")
+        term.wait_screen(lambda s: "❯ xy" in s and "Appels avec réponse" in s)
+        term.send("\x03")
+        term.wait_screen(lambda s: "Décris ta tâche" in s)
+        term.send("/veille\r")
+        term.wait_screen(only_garden)
+        term.screen.resize(lines=27, columns=78)
+        term.p.setwinsize(27, 78)
+        time.sleep(0.6)
+        term.wait_screen(only_garden)
+        term.send("\x1b[<0;17;4M\x1b[<0;17;4m")
+        term.wait_screen(lambda s: "Décris ta tâche" in s and "DeepSeek" in s)
         term.done()
     finally:
         term.close()

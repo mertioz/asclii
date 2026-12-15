@@ -8,7 +8,7 @@ import time
 import httpx
 
 from asclii.main import main
-from asclii.provider import OpenAI
+from asclii.provider import ResponsesClient
 
 
 class TokenStream(httpx.SyncByteStream):
@@ -64,6 +64,28 @@ class TokenStream(httpx.SyncByteStream):
 
 
 def fake(req):
+    if req.url.host == "api.deepseek.com":
+        assert req.headers["authorization"] == "Bearer test-deepseek-key-0123456789"
+        assert "OpenAI-Organization" not in req.headers
+        if req.url.path == "/models":
+            return httpx.Response(200, json={"data": [{"id": "deepseek-flash"}, {"id": "deepseek-v4-pro"}]})
+        assert req.url.path == "/responses" and json.loads(req.content)["model"] == "deepseek-v4-pro"
+        return httpx.Response(
+            200,
+            json={
+                "id": "014afc0c-52bc-4d38-bc66-1fe12235cfe1",
+                "status": "completed",
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+                "output": [
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": "Réponse simulée avec Pro"}],
+                    }
+                ],
+            },
+        )
+    assert req.url.host == "api.openai.com"
     assert req.headers["authorization"] == "Bearer test-asclii-key-0123456789"
     if req.url.path == "/v1/models":
         return httpx.Response(200, json={"data": [{"id": "gpt-6.3-astra"}, {"id": "gpt-6.2-sol"}]})
@@ -103,7 +125,7 @@ def fake(req):
     )
 
 
-original = OpenAI.__init__
+original = ResponsesClient.__init__
 
 
 def mocked(self, key="", organization="", project="", **kwargs):
@@ -111,5 +133,5 @@ def mocked(self, key="", organization="", project="", **kwargs):
 
 
 if __name__ == "__main__":
-    OpenAI.__init__ = mocked
+    ResponsesClient.__init__ = mocked
     raise SystemExit(main())

@@ -28,7 +28,7 @@ def reference():
     ]
     for group in (
         "Système",
-        "OpenAI",
+        "Fournisseurs",
         "Agents",
         "Projet",
         "Sessions",

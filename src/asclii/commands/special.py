@@ -15,6 +15,7 @@ GROUP = "Médias et données"
 @command("embed", GROUP, "Enregistrer un vecteur au format JSON", "embeddings", "[--model nom] texte")
 @command("moderate", GROUP, "Afficher la classification du texte par OpenAI", "moderation", "texte")
 def special(a, arg, key):
+    a.openai_only()
     from ..media import dispatch
 
     api, default = {
@@ -46,6 +47,7 @@ def special(a, arg, key):
     "[chemin audio | chat | direct | translate fr fichier.wav]",
 )
 def voice(a, arg, key):
+    a.openai_only()
     from ..media import dispatch, make_wav, record, sound_file, transcribe
 
     a.idle()

@@ -104,7 +104,7 @@ def progress(a, arg, key):
 
 @command(
     "budget",
-    "OpenAI",
+    "Fournisseurs",
     "Régler les pauses par appels, tokens et coût estimé de cette session",
     "max-steps",
     "[nombre | tokens N | usd montant | off]",

@@ -186,6 +186,7 @@ def goal(a, arg, key):
     "background", GROUP, "Envoyer une tâche OpenAI et détacher le suivi", "detach", "[2h | 8h] demande"
 )
 def background(a, arg, key):
+    a.openai_only()
     if not arg:
         raise Problem("Donne une demande à exécuter. Utilise /continue pour reprendre le suivi.")
     a.ui.info(
@@ -252,7 +253,7 @@ def review(a, arg, key):
 @command(
     "web",
     GROUP,
-    "Activer la recherche OpenAI ou lancer une recherche ponctuelle",
+    "Activer la recherche web ou lancer une recherche ponctuelle",
     "search-web",
     "[on | off | demande]",
 )

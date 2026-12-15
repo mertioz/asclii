@@ -181,7 +181,7 @@ def context(a, arg, key):
                     if data["options"].get("persistent")
                     else data["options"].get("effort", "auto"),
                 ),
-                ("Condensation OpenAI", str(data["options"].get("compaction", "—"))),
+                ("Condensation distante", str(data["options"].get("compaction", "—"))),
             ]
         )
         if data.get("light"):

@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
 from .common import Problem
-from .models import SNAPSHOTS
+from .models import FLASH, PRO, SNAPSHOTS
 
 # https://developers.openai.com/api/docs/pricing – barème public du 15 décembre 2026.
 # Tarifs en millièmes de dollar par million de tokens. Le produit est donc en nanodollars.
 # Colonnes : entrée, sortie, lecture du cache. Les écritures ont leur propre taux.
 PRICE_DATE = "15/12/2026"
+# https://api-docs.deepseek.com/quick_start/pricing/ · tarifs pleins, hors jours fériés chinois.
+DEEPSEEK_PEAK = {FLASH: (300, 1200, 6), PRO: (1320, 3960, 44)}
 STANDARD = {
     "gpt-6.3-astra": (8000, 40000, 400),
     "gpt-6.2-astra": (8000, 40000, 400),
@@ -50,8 +53,12 @@ def model_name(model):
     return SNAPSHOTS.get(model, re.sub(r"-20\d\d-\d\d-\d\d$", "", model))
 
 
-def rates(model, inputs, tier="default"):
+def rates(model, inputs, tier="default", *, at=None):
     name = model_name(model)
+    if name in DEEPSEEK_PEAK and tier in ("auto", "default", "standard", None):
+        now = datetime.fromtimestamp(at, UTC) if at is not None else datetime.now(UTC)
+        peak = now.weekday() < 5 and (1 <= now.hour < 4 or 6 <= now.hour < 10)
+        return tuple(v if peak else v // 2 for v in DEEPSEEK_PEAK[name])
     if name not in STANDARD or tier not in {"auto", "default", "standard", "fast", "priority", None}:
         return None
     r_in, r_out, r_read = STANDARD[name]
@@ -70,7 +77,7 @@ def rates(model, inputs, tier="default"):
     return r_in, r_out, r_read
 
 
-def measure(usage, model, *, tier="default", window="soonest", tools=None):
+def measure(usage, model, *, tier="default", window="soonest", tools=None, at=None):
     raw = usage if isinstance(usage, dict) else {}
     inputs = raw.get("input_tokens", raw.get("prompt_tokens", 0)) or 0
     outputs = raw.get("output_tokens", raw.get("completion_tokens", 0)) or 0
@@ -85,6 +92,9 @@ def measure(usage, model, *, tier="default", window="soonest", tools=None):
         "reasoning_tokens", 0
     ) or 0
     web = ((tools or {}).get("web_search") or {}).get("num_requests", 0) or 0
+    deepseek = model_name(model) in DEEPSEEK_PEAK
+    if deepseek:
+        web = (raw.get("server_tool_use") or {}).get("tool_search", 0) or 0
     result = {
         "input": inputs,
         "cached": cached,
@@ -98,7 +108,7 @@ def measure(usage, model, *, tier="default", window="soonest", tools=None):
         "unpriced": 0,
         "missing_usage": int(not raw or "input_tokens" not in raw and "prompt_tokens" not in raw),
     }
-    rate = rates(model, inputs, tier)
+    rate = rates(model, inputs, tier, at=at)
     if (
         rate is None
         or min(short_write, long_write, cached, ordinary, outputs) < 0
@@ -116,7 +126,8 @@ def measure(usage, model, *, tier="default", window="soonest", tools=None):
     )
     if window in ("2h", "8h") and model_name(model) in WINDOWS and tier == "default":
         cost = round(cost * (0.7 if window == "2h" else 0.6))
-    result["nanousd"] = cost + web * 10_000_000
+    # DeepSeek intègre les résultats de recherche à la facturation des tokens.
+    result["nanousd"] = cost if deepseek else cost + web * 10_000_000
     return result
 
 

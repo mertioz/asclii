@@ -12,6 +12,13 @@ from .common import ASTRA, Problem, fingerprint, load_json, redact, timestamp, w
 CATALOG = json.loads(files("asclii").joinpath("catalog.json").read_text(encoding="utf-8"))
 MODELS = CATALOG["models"]
 SNAPSHOTS = CATALOG["snapshots"]
+FLASH = "deepseek-flash"
+PRO = "deepseek-v4-pro"
+PROVIDERS = {"openai": "OpenAI", "deepseek": "DeepSeek"}
+DEEPSEEK = {
+    FLASH: "DeepSeek V4.1 Flash · 1214",
+    PRO: "DeepSeek V4 Pro · 0813",
+}
 EFFORTS = ("auto", "none", "minimal", "low", "medium", "high", "xhigh", "max")
 ENDPOINTS = {
     "responses": "Agent",
@@ -36,17 +43,46 @@ ALIASES = {
     "terra": "gpt-6.1-terra",
     "luna": "gpt-6-luna",
     "codex": "gpt-5.3-codex",
+    "flash": FLASH,
+    "deepseek": FLASH,
+    "deepseek-v4.1-flash": FLASH,
+    "deepseek-v4.1-flash-1214": FLASH,
+    "deepseek-v4-flash": FLASH,
+    "deepseek-v4-flash-vision-exp": FLASH,
+    "deepseek-pro": PRO,
+    "deepseek-v4-pro-0813": PRO,
+    "v4-pro": PRO,
 }
 
 
+def provider_for(name: str) -> str:
+    """Les sessions antérieures à la prise en charge de DeepSeek restent compatibles."""
+    return "deepseek" if name.lower().startswith("deepseek-") else "openai"
+
+
+def preferred_model(provider: str, cfg) -> str:
+    if provider not in PROVIDERS:
+        raise Problem("Choisis un fournisseur · openai ou deepseek.")
+    for model in (cfg.model, *cfg.recent_models):
+        if provider_for(model) == provider:
+            return model
+    return FLASH if provider == "deepseek" else ASTRA
+
+
 def normalize(name: str) -> str:
-    name = name.strip().removeprefix("openai/")
+    name = name.strip()
+    prefix, sep, target = name.partition("/")
+    if sep and prefix.lower() in PROVIDERS:
+        model = normalize(target)
+        if provider_for(model) != prefix.lower():
+            raise Problem("Le fournisseur et le modèle ne correspondent pas.")
+        return model
     if redact(name) != name:
         raise Problem("Ce champ attend un identifiant de modèle. Utilise /connect pour la clé API.")
     short = re.sub(" +", "-", name.lower())
     if short in ALIASES:
         return ALIASES[short]
-    if short in MODELS or short in SNAPSHOTS:
+    if short in MODELS or short in SNAPSHOTS or short in DEEPSEEK:
         return short
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9:_./@-]{0,255}", name):
         raise Problem("Identifiant de modèle invalide. Consulte /models.")
@@ -54,6 +90,11 @@ def normalize(name: str) -> str:
 
 
 def model_info(model: str) -> dict:
+    if provider_for(model) == "deepseek":
+        caps = {"api": "responses", "tools": True, "reasoning": True, "stream": True}
+        if model in DEEPSEEK:
+            caps.update(window=1048576, output=393216, vision=model == FLASH, name=DEEPSEEK[model])
+        return caps
     name = model.split(":")[1] if model.startswith("ft:") and ":" in model else model
     if name == "gpt-3.5-turbo-instruct":
         return {"api": "completions", "tools": False, "deprecated": True}
@@ -86,6 +127,8 @@ def is_astra(name: str) -> bool:
 
 
 def efforts(model: str) -> tuple[str, ...]:
+    if provider_for(model) == "deepseek":
+        return ("auto", "none", "low", "high", "max")
     if is_astra(model) or model.startswith(("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol")):
         return ("auto", "low", "medium", "high", "xhigh", "max")
     if model.startswith(("gpt-6", "gpt-5.6")):
@@ -112,8 +155,9 @@ def validate_effort(model: str, effort: str):
         raise Problem(f"Efforts proposés pour {model}  ·  {'  '.join(efforts(model))}")
 
 
-def model_cache(home: Path, key: str, organization: str, project: str) -> Path:
-    token = fingerprint(f"{key}\n{organization}\n{project}".encode())[:24]
+def model_cache(home: Path, key: str, organization: str, project: str, provider="openai") -> Path:
+    namespace = "" if provider == "openai" else provider + "\n"
+    token = fingerprint(f"{namespace}{key}\n{organization}\n{project}".encode())[:24]
     return home / "models" / (token + ".json")
 
 
@@ -121,13 +165,15 @@ def catalog(
     client, home: Path, *, refresh: bool = True, all_models: bool = False, verify: bool = False
 ) -> tuple[list[str], str]:
     if all_models or not client.key:
+        if client.provider == "deepseek":
+            return list(DEEPSEEK), "Référence DeepSeek du 15/12/2026 · accès à confirmer"
         return [*MODELS, *SNAPSHOTS], f"Référence OpenAI du {CATALOG['date']} · accès à confirmer"
-    path = model_cache(home, client.key, client.organization, client.project)
+    path = model_cache(home, client.key, client.organization, client.project, client.provider)
     if refresh or not path.is_file():
         try:
             ids = client.models()
             write_json(path, {"at": timestamp(), "ids": ids})
-            return ids, "OpenAI · catalogue de ta clé"
+            return ids, f"{client.name} · catalogue de ta clé"
         except Problem as ex:
             if verify or getattr(ex, "status", 0) in (401, 403) or not path.is_file():
                 raise
@@ -145,6 +191,8 @@ def sort_models(ids: list[str], current: str, recent: list[str]) -> list[str]:
                 current,
                 *recent,
                 ASTRA,
+                FLASH,
+                PRO,
                 "gpt-6.2-sol",
                 "gpt-6.1-terra",
                 "gpt-6-luna",

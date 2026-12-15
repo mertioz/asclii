@@ -102,7 +102,7 @@ def artwork(p, name, w, h, t, *, ascii_only=False, energy=0.55, fade=1.0):
     return painting(name, max(1, w), max(1, h), t, p, ascii_only=ascii_only, energy=energy, fade=fade)
 
 
-def start_page(page, p, art_t, settings, connected, *, message="", short=False):
+def start_page(page, p, art_t, settings, connected, *, message="", short=False, provider="OpenAI"):
     """Le dessin laisse place à la saisie et se réduit sur les consoles basses."""
     if page.h <= 1:
         return
@@ -122,9 +122,12 @@ def start_page(page, p, art_t, settings, connected, *, message="", short=False):
     if message:
         page.mid(page.h - 2, [(p.accent2, shorten(message, page.w - 1))])
     elif not connected:
-        line = [(p.accent2 + " bold", "/connect"), (p.muted, "  pour ajouter ta clé OpenAI")]
+        line = [(p.accent2 + " bold", "/connect"), (p.muted, "  pour ajouter ta clé " + provider)]
+        if page.w >= 72:
+            alternate = "DeepSeek" if provider == "OpenAI" else "OpenAI"
+            line += [(p.faint, "    ·    "), (p.accent2, "/provider"), (p.muted, "  " + alternate)]
         if cells(line) > page.w - 1:
-            line = [(p.accent2, "/connect"), (p.muted, "  ·  OpenAI")]
+            line = [(p.accent2, "/connect"), (p.muted, "  ·  " + provider)]
         page.mid(page.h - 2, line)
 
 
@@ -136,7 +139,10 @@ def identity(a, w, p):
         left.extend([(p.faint, "   /   "), (p.muted, shorten(a.ui.clean(a.branch), max(8, w // 5)))])
     if w >= 86 and s.name != "Nouvelle session":
         left.extend([(p.faint, "   /   "), (p.muted, shorten(a.ui.clean(s.name), 28))])
-    right = [(p.accent2 if a.client.key else p.faint, "● " if a.client.key else "○ "), (p.muted, "OpenAI")]
+    right = [
+        (p.accent2 if a.client.key else p.faint, "● " if a.client.key else "○ "),
+        (p.muted, a.client.name),
+    ]
     if a.cfg.pet != "off" and w > 50:
         from .ui import PETS
 

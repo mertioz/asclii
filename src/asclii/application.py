@@ -9,13 +9,14 @@ from .common import Problem, redact, timestamp
 from .context import expand_mentions
 from .engine import Engine
 from .extensions import AGENT_ALIASES, Extensions
-from .meter import guard, inherit_budget
-from .models import is_astra, model_info, normalize, validate_effort
+from .meter import guard, inherit_budget, limits
+from .models import is_astra, model_info, normalize, preferred_model, provider_for, validate_effort
 from .processes import Jobs, keep_awake
-from .provider import OpenAI
+from .provider import make_client
 from .state import Session, Store
 from .tools import Toolbox
 from .ui import UI
+from .updates import Updates
 from .workspace import Workspace
 
 
@@ -27,21 +28,12 @@ class App:
         self.registry = load_commands()
         self.ui.host = self
         self.s = session
-        if client is None:
-            try:
-                token = store.vault.get()
-            except (OSError, Problem, UnicodeError):
-                ui.warn(
-                    "Le coffre Windows est illisible. Reconnecte-toi avec /connect ou efface la clé locale avec /logout."
-                )
-                store.vault.override = ""
-                token = ""
-            client = OpenAI(token, self.cfg.organization, self.cfg.project)
-        self.client = client
-        self.ui.secret = self.client.key
+        self.clients = {client.provider: client} if client is not None else {}
+        self.transport = client.transport if client is not None else None
         self.permission = permission
         self.servers = {}
         self.jobs = Jobs()
+        self.updates = Updates(store.home, self.cfg)
         self.attachments = []
         self.preset_depth = 0
         self.draft = ""
@@ -52,13 +44,50 @@ class App:
         self.models_seen = []
         self.switch_session(session)
 
+    @property
+    def vault(self):
+        return self.store.vaults[self.client.provider]
+
+    def client_for(self, provider):
+        if provider not in self.clients:
+            vault = self.store.vaults[provider]
+            try:
+                token = vault.get()
+            except (OSError, Problem, UnicodeError):
+                self.ui.warn(
+                    f"Le coffre Windows est illisible. Utilise /connect {provider} ou /logout {provider}."
+                )
+                vault.override = ""
+                token = ""
+            self.clients[provider] = make_client(provider, token, self.cfg, transport=self.transport)
+        return self.clients[provider]
+
+    def select_provider(self, provider, *, remember=True):
+        model = self.s.model if provider == self.client.provider else preferred_model(provider, self.cfg)
+        if provider != self.client.provider:
+            self.change_model(model, remember=remember)
+        elif remember and self.cfg.model != model:
+            self.cfg.model, self.cfg.effort = model, self.s.effort
+            self.configure()
+
+    def openai_only(self):
+        if self.client.provider != "openai":
+            raise Problem(
+                "Cette fonction nécessite OpenAI. Utilise /provider openai pour changer de fournisseur."
+            )
+
     def switch_session(self, session: Session):
         ws = Workspace(session.root, self.store.home)
         ext = Extensions(self.store.home, ws.root, self.cfg)
         if session.agent not in ext.agents:
             session.agent = "code"
-        if getattr(self, "ws", None) and self.ws.root != ws.root:
+        client = self.client_for(provider_for(session.model))
+        if getattr(self, "ws", None) and (self.ws.root != ws.root or self.client is not client):
             self.disconnect_servers()
+        if getattr(self, "client", None) is not client:
+            self.models_seen = []
+        self.client = client
+        self.ui.secret = client.key
         self.s = session
         self.ws = ws
         self.ext = ext
@@ -76,12 +105,14 @@ class App:
         self.servers.clear()
 
     def close(self):
+        self.updates.close()
         self.ui.stop_busy()
         self.ui.close_screen()
         self.ui.restore_title()
         self.jobs.stop()
         self.disconnect_servers()
-        self.client.close()
+        for client in self.clients.values():
+            client.close()
         if self.cfg.caffeinate:
             keep_awake(False)
 
@@ -110,6 +141,18 @@ class App:
         self.idle()
         name = normalize(model)
         validate_effort(name, effort)
+        if provider_for(name) != self.client.provider:
+            # Ne jamais envoyer une conversation, un brouillon ou des pièces jointes
+            # au nouveau fournisseur par simple changement de modèle.
+            previous = self.s
+            fresh = Session(previous.cwd, name, effort, previous.agent)
+            for unit, left in limits(previous).items():
+                fresh.caps[unit] = left if left > 0 else -1
+            self.switch_session(fresh)
+            if previous.revision:
+                self.ui.info(
+                    f"Nouveau fil {self.client.name} · historique précédent conservé dans /resume {previous.short}."
+                )
         if self.s.persistent and not is_astra(name):
             self.ui.warn("Persistent désactivé pour ce modèle.")
             self.s.persistent = False
@@ -118,12 +161,13 @@ class App:
         self.s.fast = False
         self.s.daybreak = ""
         self.s.completion_window = "soonest"
-        if model_info(name)["api"] != "responses":
+        if model_info(name)["api"] != "responses" or self.client.provider != "openai":
             self.s.remote = False
         if remember:
+            prior = self.cfg.model
             self.cfg.model = name
             self.cfg.effort = effort
-            self.cfg.recent_models = list(dict.fromkeys([name, *self.cfg.recent_models]))[:10]
+            self.cfg.recent_models = list(dict.fromkeys([name, prior, *self.cfg.recent_models]))[:10]
             self.configure()
         self.saved()
         self.ui.title(self.s)
@@ -362,6 +406,8 @@ class App:
         self.in_loop = True
         self.ui.begin_screen(self)
         self.ui.banner(self.s, bool(self.client.key), self.branch)
+        if self.ui.interactive:
+            self.updates.start(self.ui.screen.notice if self.ui.screen else lambda msg: None)
         failures = 0
         input_errors = 0
         while self.running:

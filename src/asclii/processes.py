@@ -188,6 +188,9 @@ class Jobs:
             raise Problem("Ce PID ne correspond à aucun processus lancé dans ce terminal.")
         return [self.jobs[int(arg)]]
 
+    def active(self):
+        return any(job.process.poll() is None for job in tuple(self.jobs.values()))
+
     def stop(self, arg=""):
         jobs = self.select(arg)
         for job in jobs:

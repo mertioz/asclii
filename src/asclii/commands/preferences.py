@@ -214,16 +214,38 @@ def theme(a, arg, key):
     a.ui.ok(f"Thème · {palette.name}   {palette.primary}  +  {palette.secondary}")
 
 
+@command("veille", GROUP, "Voir le lys en pleine floraison et ses métamorphoses", "idle screensaver")
+def screensaver(a, arg, key):
+    if arg:
+        raise Problem("Tape /veille sans argument pour lancer l’aperçu.")
+    if not a.ui.interactive or a.ui.plain:
+        a.ui.info(
+            "Veille après 10 minutes sans activité · aperçu dans le terminal interactif avec /veille."
+        )
+        return
+    if a.jobs.active() or a.s.pending.get("stage") == "poll":
+        raise Problem("La veille attend la fin du travail en cours.")
+    if not a.ui.screen:
+        a.ui.begin_screen(a)
+    if not a.ui.screen:
+        raise Problem("Cette animation nécessite le terminal interactif.")
+    a.ui.screen.preview = True
+    if not a.in_loop:
+        return a.loop()
+
+
 @command(
     "animations",
     GROUP,
     "Choisir les objets animés et leur vitesse",
     "animation motion objets demo",
-    "[demo | normal | calme | rapide | reset | accueil, réflexion, réponse ou outils puis objet]",
+    "[demo | veille | normal | calme | rapide | reset | accueil, réflexion, réponse ou outils puis objet]",
 )
 def animation(a, arg, key):
     op, tail = split_first(arg)
     op = fold(op)
+    if op in ("veille", "idle", "screensaver"):
+        return screensaver(a, tail, key)
     if op in ("demo", "preview", "apercu") or key == "demo":
         return gallery(a, "demo")
     if op in ("calme", "normal", "rapide", "on", "lent", "slow", "fast", "reset"):
@@ -309,8 +331,8 @@ def tui(a, arg, key):
 @command("privacy", GROUP, "Masquer e-mails, IP et profils Windows à l’écran", "", "[on | off]")
 @command(
     "thinking",
-    "OpenAI",
-    "Demander les résumés de raisonnement fournis par OpenAI",
+    "Fournisseurs",
+    "Régler la réflexion DeepSeek ou les synthèses de raisonnement OpenAI",
     "toggle-thinking",
     "[on | off | effort]",
 )
@@ -319,6 +341,9 @@ def toggle(a, arg, key):
     name = a.registry.canonical(key)
     if name == "thinking" and arg and arg not in ("on", "off", "toggle"):
         return a.registry.execute(a, "/effort " + arg)
+    if name == "thinking" and a.client.provider == "deepseek":
+        active = switch(arg, a.s.effort != "none")
+        return a.registry.execute(a, "/effort " + ("auto" if active else "none"))
     enabled = switch(arg, getattr(a.cfg, name))
     if name == "caffeinate":
         keep_awake(enabled)
@@ -502,9 +527,11 @@ def features(a, arg, key):
         [
             ("/persistent", a.s.persistent, "Délai de 24 h par tour d’Astra"),
             ("/remote", a.s.remote, "Stockage et suivi distant OpenAI"),
-            ("/thinking", a.cfg.thinking, "Synthèses de raisonnement"),
+            ("/thinking", a.s.effort != "none", "Réflexion DeepSeek")
+            if a.client.provider == "deepseek"
+            else ("/thinking", a.cfg.thinking, "Synthèses de raisonnement OpenAI"),
             ("/fast", a.s.fast, "Niveau Fast payant"),
-            ("/web", a.cfg.search, "Recherche OpenAI"),
+            ("/web", a.cfg.search, "Recherche web"),
             ("/caffeinate", a.cfg.caffeinate, "Maintien en éveil pendant le travail"),
         ],
     )

@@ -132,5 +132,5 @@ def new_child_env() -> dict[str, str]:
     return {
         k: v
         for k, v in os.environ.items()
-        if not re.search(r"(?i)(OPENAI|ASCLII|_KEY$|TOKEN|PASSWORD|SECRET|CREDENTIAL)", k)
+        if not re.search(r"(?i)(OPENAI|DEEPSEEK|ASCLII|_KEY$|TOKEN|PASSWORD|SECRET|CREDENTIAL)", k)
     }

@@ -168,8 +168,8 @@ class MCP:
                 if env:
                     if not os.getenv(env):
                         raise Problem(f"Variable manquante pour MCP · {env}")
-                    if "OPENAI" in env.upper():
-                        raise Problem("La clé OpenAI n’est pas un jeton MCP.")
+                    if any(name in env.upper() for name in ("OPENAI", "DEEPSEEK")):
+                        raise Problem("La clé d’un fournisseur IA n’est pas un jeton MCP.")
                     self.client.headers["Authorization"] = "Bearer " + os.environ[env]
             else:
                 argv = config["argv"]

@@ -60,14 +60,19 @@ def _dpapi(value: bytes, decrypt: bool = False) -> bytes:
 
 
 class Vault:
-    def __init__(self, home: Path):
-        self.path = home / "openai.dpapi"
+    def __init__(self, home: Path, provider="openai"):
+        from .models import PROVIDERS
+
+        if provider not in PROVIDERS:
+            raise Problem("Fournisseur inconnu.")
+        self.path = home / (provider + ".dpapi")
+        self.env = provider.upper() + "_API_KEY"
         self.override = None
 
     def get(self) -> str:
         if self.override is not None:
             return self.override
-        key = os.getenv("OPENAI_API_KEY", "").strip()
+        key = os.getenv(self.env, "").strip()
         if not key and self.path.is_file():
             key = _dpapi(self.path.read_bytes(), True).decode()
         return key
@@ -75,8 +80,8 @@ class Vault:
     def source(self) -> str:
         if self.override is not None:
             return "connexion locale" if self.override else "déconnecté"
-        if os.getenv("OPENAI_API_KEY", "").strip():
-            return "OPENAI_API_KEY"
+        if os.getenv(self.env, "").strip():
+            return self.env
         return "coffre Windows" if self.path.is_file() else "déconnecté"
 
     def save(self, key: str, temporary: bool = False):
@@ -92,6 +97,7 @@ class Vault:
 @dataclass
 class Settings:
     model: str = ASTRA
+    auto_update: bool = True
     effort: str = "auto"
     theme: str = "carmin"
     palettes: dict = field(default_factory=dict)
@@ -222,10 +228,12 @@ class Session:
     def last(self) -> str:
         return self.turns[-1].get("assistant", "") if self.turns else ""
 
-    def account(self, usage: dict | None, *, model=None, tier="default", window="soonest", tools=None):
+    def account(
+        self, usage: dict | None, *, model=None, tier="default", window="soonest", tools=None, at=None
+    ):
         from .meter import add_usage, measure
 
-        delta = measure(usage, model or self.model, tier=tier, window=window, tools=tools)
+        delta = measure(usage, model or self.model, tier=tier, window=window, tools=tools, at=at)
         self.last_usage = delta
         add_usage(self.usage, delta)
 
@@ -260,6 +268,7 @@ class Store:
         home.mkdir(parents=True, exist_ok=True)
         self.path = home / "sessions.sqlite3"
         self.vault = Vault(home)
+        self.vaults = {"openai": self.vault, "deepseek": Vault(home, "deepseek")}
         self.config = Settings.load(home)
         self._active = threading.local()
         with self.db() as db:
