@@ -1,0 +1,824 @@
+"""Écran interactif de PowerShell.
+
+Une seule application prompt_toolkit possède la console. L'agent garde son
+thread et ses appels synchrones. Une requête de saisie ouvre un seul champ,
+avec son propre historique et ses propres raccourcis.
+"""
+
+from __future__ import annotations
+
+import _thread
+import asyncio
+import threading
+import time
+from dataclasses import dataclass, field
+
+from prompt_toolkit.application import Application
+from prompt_toolkit.buffer import Buffer
+from prompt_toolkit.completion import ThreadedCompleter
+from prompt_toolkit.document import Document
+from prompt_toolkit.enums import EditingMode
+from prompt_toolkit.filters import Condition
+from prompt_toolkit.history import InMemoryHistory
+from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.layout import Layout, Window
+from prompt_toolkit.layout.containers import HSplit, VSplit
+from prompt_toolkit.layout.controls import BufferControl, UIContent, UIControl
+from prompt_toolkit.layout.processors import (
+    AfterInput,
+    BeforeInput,
+    ConditionalProcessor,
+    PasswordProcessor,
+)
+from prompt_toolkit.styles import Style
+
+from . import views as view
+from .common import Problem
+from .editor import CommandHistory, Suggestions, depth
+from .picker import Picker
+
+
+@dataclass
+class Request:
+    mode: str
+    title: str = ""
+    initial: str = ""
+    secret: bool = False
+    picker: Picker | None = None
+    result: object = None
+    error: BaseException | None = None
+    event: threading.Event = field(default_factory=threading.Event)
+
+
+class Pane(UIControl):
+    def __init__(self, board, footer=False):
+        self.board = board
+        self.footer = footer
+
+    def create_content(self, width, height):
+        if not width or not height:
+            return UIContent(line_count=0)
+        try:
+            rows = self.board.footer(width, height) if self.footer else self.board.draw(width, height)
+        except Exception as exc:
+            self.board.last_error = exc
+            rows = [[("", self.board.ui.clean(str(exc))[:width])]]
+        return UIContent(
+            get_line=lambda i: rows[i] if 0 <= i < len(rows) else [],
+            line_count=len(rows),
+            show_cursor=False,
+        )
+
+
+class Screen:
+    def __init__(self, host):
+        self.host = host
+        self.ui = host.ui
+        self.start_time = time.monotonic()
+        self.req = None
+        self.entries = []
+        self.scroll = 0
+        self.skip_menu = False
+        self.highlight = -1
+        self._menu = []
+        self._query = None
+        self.started = threading.Event()
+        self.stopped = threading.Event()
+        self.thread = None
+        self.loop = None
+        self.app = None
+        self.last_error = None
+        self.toast = ("", 0.0)
+        self.answer_until = 0.0
+        self.demo_start = 0.0
+        self._cancel_sent = False
+        self._action = False
+        self._history = CommandHistory()
+        self._picker_time = 0.0
+        self._tail_key = None
+        self._tail_rows = []
+
+    @property
+    def mode(self):
+        return self.req.mode if self.req else "work"
+
+    @property
+    def picker(self):
+        return self.req.picker if self.req else None
+
+    @property
+    def palette(self):
+        return self.picker.preview if self.picker and self.mode == "theme" else self.ui.palette
+
+    def launch(self):
+        self.sync_session()
+        self.thread = threading.Thread(target=self._run, name="asclii-terminal", daemon=True)
+        self.thread.start()
+        if not self.started.wait(7) or self.stopped.is_set():
+            raise Problem(str(self.last_error or "Écran interactif indisponible."))
+
+    def stop(self):
+        if self.loop and not self.stopped.is_set():
+            try:
+                self.loop.call_soon_threadsafe(self._quit)
+            except RuntimeError:
+                pass
+        if self.thread:
+            self.thread.join(3)
+
+    def _quit(self):
+        if self.app and self.app.is_running and not self.app.is_done:
+            self.app.exit()
+
+    def _run(self):
+        try:
+            self._create_app()
+
+            def start():
+                self.loop = asyncio.get_running_loop()
+                self.app.create_background_task(self._tick())
+                self.started.set()
+
+            self.app.run(pre_run=start, handle_sigint=False, set_exception_handler=False)
+        except BaseException as ex:
+            self.last_error = ex
+        finally:
+            self.stopped.set()
+            self.started.set()
+            if self.req:
+                self.req.error = self.last_error or EOFError()
+                self.req.event.set()
+
+    async def _tick(self):
+        # L'horloge de l'animation s'appuie sur le temps monotone. On ne
+        # redessine pas une transcription immobile.
+        while self.app.is_running:
+            now = time.monotonic()
+            animated = (
+                self.ui.activity is not None
+                or not self.entries
+                or self.mode in ("theme", "motion", "demo")
+                or bool(self.answer_until)
+                or bool(self.toast[0])
+            )
+            if animated:
+                self.app.invalidate()
+            if self.toast[0] and self.toast[1] < now:
+                self.toast = ("", 0.0)
+            if self.answer_until and self.answer_until < now:
+                self.answer_until = 0.0
+            fps = 16 if self.ui.activity or self.mode in ("motion", "demo") or self.answer_until else 10
+            if self.host.cfg.motion == "calme":
+                fps = 8
+            await asyncio.sleep(1 / fps if animated else 0.15)
+
+    def _create_app(self):
+        # Les invites de confirmation et les secrets n'utilisent ni le
+        # compléteur ni l'historique du composeur.
+        self.suggest = Suggestions(self.host)
+        self.buffer = Buffer(
+            history=self._history,
+            multiline=True,
+            completer=ThreadedCompleter(self.suggest),
+            complete_while_typing=Condition(self._complete_file),
+            read_only=Condition(lambda: self.mode in ("work", "demo")),
+            on_text_changed=self._changed,
+        )
+        self.control = BufferControl(
+            buffer=self.buffer,
+            input_processors=[
+                ConditionalProcessor(
+                    PasswordProcessor(char="•"),
+                    filter=Condition(lambda: bool(self.req and self.req.secret)),
+                ),
+                BeforeInput(self._prefix),
+                AfterInput(self._hint),
+            ],
+            include_default_input_processors=True,
+        )
+
+        def gutter():
+            width = self.app.output.get_size().columns if self.app else 80
+            return max(1, min(4, width // 28), (width - 116) // 2)
+
+        def paper():
+            return self.palette.fg + " bg:" + self.palette.bg
+
+        def input_style():
+            return self.palette.fg + " bg:" + self.palette.field
+
+        def pad():
+            return 1 if self.app and self.app.output.get_size().rows >= 17 else 0
+
+        def bottom_height():
+            return 1 + pad() if self.host.cfg.statusline != "off" or self.mode != "read" else pad()
+
+        def field_height():
+            rowcount = self.buffer.document.line_count
+            if self.app and self.buffer.text and not self.req_secret:
+                width = max(10, self.app.output.get_size().columns - 2 * gutter() - 6)
+                rowcount += sum(len(line) // width for line in self.buffer.text.splitlines())
+            return max(1, min(rowcount, 5 if pad() else 2))
+
+        self.prompt_window = Window(
+            self.control,
+            height=field_height,
+            wrap_lines=True,
+            always_hide_cursor=Condition(lambda: self.mode in ("work", "demo")),
+            style=input_style,
+            get_line_prefix=lambda line, wrap: "    " if line or wrap else "",
+        )
+
+        def space(height):
+            return Window(height=height, style=input_style, char=" ")
+
+        content = HSplit(
+            [
+                Window(Pane(self), style=paper, wrap_lines=False),
+                space(pad),
+                self.prompt_window,
+                space(pad),
+                Window(Pane(self, True), height=bottom_height, style=paper),
+            ]
+        )
+        root = VSplit([Window(width=gutter), content, Window(width=gutter)], style=paper)
+        self.app = Application(
+            layout=Layout(root, focused_element=self.prompt_window),
+            key_bindings=self._bindings(),
+            color_depth=depth(self.ui),
+            full_screen=True,
+            mouse_support=False,
+            erase_when_done=False,
+            include_default_pygments_style=False,
+            style=Style.from_dict({"selected-text": "reverse"}),
+            min_redraw_interval=0.018,
+            max_render_postpone_time=None,
+            terminal_size_polling_interval=0.22,
+        )
+        self.app.ttimeoutlen = 0.09
+        self.app.timeoutlen = 0.18
+
+    @property
+    def req_secret(self):
+        return bool(self.req and self.req.secret)
+
+    def _complete_file(self):
+        if self.mode != "read":
+            return False
+        value = self.buffer.document.text_before_cursor
+        return "@" in value or value.startswith(("/read ", "/mention ", "/add ", "/attach "))
+
+    def _changed(self, buffer):
+        self.highlight = -1
+        self.skip_menu = False
+        self._query = None
+        if self.picker:
+            self.picker.refresh(buffer.text)
+            self._picker_time = time.monotonic()
+        elif self.mode == "read" and buffer.text:
+            self.scroll = 0
+            self.answer_until = 0.0
+            self.toast = ("", 0.0)
+
+    def _completions(self):
+        if self.skip_menu or self.mode != "read":
+            return []
+        doc = self.buffer.document
+        if not doc.is_cursor_at_the_end:
+            return []
+        value = doc.text_before_cursor
+        if not value.startswith("/") and "@" not in value:
+            return []
+        if value.startswith("//") or "\n" in value:
+            return []
+        if self._complete_file():
+            state = self.buffer.complete_state
+            return state.completions if state else []
+        if self._query != value:
+            self._query = value
+            self._menu = list(self.suggest.get_completions(doc, None))
+        return self._menu
+
+    def _prefix(self):
+        p = self.palette
+        if self.mode == "work":
+            if working := self.ui.activity:
+                phase = working.phase
+                msg = {"think": "Réflexion", "speak": "Réponse en cours", "tool": "Traitement"}.get(
+                    phase, "Travail en cours"
+                )
+                return [(p.marker, "  ● "), (p.muted, " " + msg), (p.faint, "    Ctrl+C pour interrompre")]
+            return [(p.faint, "  ·")]
+        if self.mode == "demo":
+            return [(p.accent2, "  ◇  "), (p.muted, "Aperçu local"), (p.faint, "    Échap pour fermer")]
+        if self.picker:
+            return [(p.accent2, "  / ")]
+        if self.mode == "confirm":
+            return [(p.accent2 + " bold", "  ? "), (p.fg, " Autoriser ?  "), (p.muted, "[o/N]  ")]
+        if self.req_secret:
+            return [(p.accent2, "  • "), (p.fg, " Clé API  ")]
+        return [(p.accent2 + " bold", "  ❯ ")]
+
+    def _hint(self):
+        if self.buffer.text or not self.req or self.mode in ("confirm", "demo") or self.req_secret:
+            return []
+        p = self.palette
+        if self.mode == "read":
+            hint = "Décris ta tâche…"
+            if self.host.s.pending:
+                hint = "/continue ou /cancel"
+        elif self.mode == "theme":
+            hint = "Nom, duo ou code #RRGGBB"
+        elif self.picker:
+            hint = "Filtrer…"
+        else:
+            hint = self.req.title
+        return [(p.faint, view.shorten(hint, max(1, self.app.output.get_size().columns - 12)))]
+
+    def _bindings(self):
+        keys = KeyBindings()
+
+        @keys.add("c-c", eager=True)
+        def interrupt(e):
+            if self.req:
+                if self.mode == "read":
+                    self.buffer.reset()
+                    self.scroll = 0
+                    self.clear_notice()
+                elif self.mode in ("theme", "motion", "pick", "demo"):
+                    self.finish(None)
+                else:
+                    self.finish(None, KeyboardInterrupt())
+            elif not self._cancel_sent and self._action:
+                self._cancel_sent = True
+                _thread.interrupt_main()
+
+        @keys.add("c-d", eager=True)
+        def eof(e):
+            if self.mode == "read" and not self.buffer.text:
+                self.finish(None, EOFError())
+            elif self.mode == "read":
+                self.buffer.delete()
+            elif self.req:
+                self.finish(None)
+
+        @keys.add("escape", "enter")
+        def multiline(e):
+            if self.mode in ("read", "ask") and not self.req_secret:
+                self.buffer.insert_text("\n")
+
+        @keys.add("escape", eager=True, filter=Condition(lambda: self.mode not in ("read", "work")))
+        @keys.add(
+            "escape",
+            filter=Condition(
+                lambda: self.mode == "read" and (not self.host.cfg.vim or bool(self._completions()))
+            ),
+        )
+        def escape(e):
+            if self.picker or self.mode == "demo":
+                self.finish(None)
+            elif self.mode in ("ask", "confirm"):
+                self.finish(None, KeyboardInterrupt())
+            elif self.mode == "read":
+                self.buffer.cancel_completion()
+                self.skip_menu = True
+                self.highlight = -1
+                self.clear_notice()
+                self.scroll = 0
+
+        @keys.add("enter", eager=True)
+        def accept(e):
+            self._accept()
+
+        @keys.add("up")
+        @keys.add("down")
+        def arrow(e):
+            up = e.key_sequence[0].key == "up"
+            direction = -1 if up else 1
+            if self.picker:
+                self.picker.move(direction)
+                return
+            options = self._completions()
+            if options:
+                self.highlight = (
+                    (self.highlight + direction) % len(options)
+                    if self.highlight >= 0
+                    else (len(options) - 1 if up else 0)
+                )
+                return
+            if self.mode == "read":
+                if up:
+                    self.buffer.auto_up()
+                else:
+                    self.buffer.auto_down()
+
+        @keys.add("pageup")
+        @keys.add("pagedown")
+        def page(e):
+            up = e.key_sequence[0].key == "pageup"
+            if self.picker:
+                self.picker.move(-8 if up else 8)
+            else:
+                step = max(2, self.app.output.get_size().rows - 11)
+                self.scroll = max(0, self.scroll + (step if up else -step))
+
+        @keys.add("end", filter=Condition(lambda: bool(self.scroll)))
+        def to_end(e):
+            self.scroll = 0
+
+        @keys.add("tab")
+        @keys.add("s-tab")
+        def complete(e):
+            backward = e.key_sequence[0].key == "s-tab"
+            if self.mode in ("theme", "motion"):
+                self._tab(-1 if backward else 1)
+            elif self.mode == "pick":
+                self.picker.move(-1 if backward else 1)
+            elif self.mode == "read":
+                options = self._completions()
+                if options:
+                    self._apply(options[self.highlight % len(options) if self.highlight >= 0 else 0])
+                elif self._complete_file():
+                    self.buffer.start_completion(select_first=False)
+
+        @keys.add("left", filter=Condition(lambda: self.mode in ("theme", "motion")))
+        @keys.add("right", filter=Condition(lambda: self.mode in ("theme", "motion")))
+        def tab(e):
+            self._tab(-1 if e.key_sequence[0].key == "left" else 1)
+
+        @keys.add("c-l")
+        def wipe(e):
+            if self.mode == "read":
+                self.entries = []
+                self.scroll = 0
+                self.clear_notice()
+            self.app.invalidate()
+
+        @keys.add("c-u", filter=Condition(lambda: self.mode in ("theme", "motion", "pick")))
+        def clear_filter(e):
+            self.buffer.text = ""
+
+        # Le réglage est lu à chaque frappe, y compris après /keymap.
+        def bind_shortcut(key):
+            @keys.add(
+                key, filter=Condition(lambda: self.mode == "read" and key in self.host.cfg.keymap.values())
+            )
+            def shortcut(event):
+                cmd = next((k for k, v in self.host.cfg.keymap.items() if v == key), None)
+                if cmd:
+                    if cmd not in ("new", "sessions") and self.buffer.text:
+                        self.host.draft = self.buffer.text
+                    self.finish("/" + cmd)
+
+        for key in ["c-" + ch for ch in "befghjknoprtuy"] + ["f" + str(i) for i in range(2, 13)]:
+            bind_shortcut(key)
+        return keys
+
+    def _tab(self, step):
+        self.buffer.reset()
+        self.picker.change_tab(step)
+        self._picker_time = time.monotonic()
+
+    def _apply(self, completion):
+        self.buffer.apply_completion(completion)
+        if not self.buffer.text.endswith(" "):
+            self.buffer.insert_text(" ")
+
+    def _accept(self):
+        if not self.req:
+            return
+        if self.mode == "demo":
+            self.finish(None)
+            return
+        if self.picker:
+            if not self.picker.rows:
+                return
+            if self.mode == "theme" and self.picker.tab == 1:
+                self._tab(1)
+                return
+            self.finish(self.picker.result())
+            return
+        if self.mode == "read":
+            options = self._completions()
+            if self.highlight >= 0 and options:
+                self._apply(options[self.highlight % len(options)])
+                if not self.buffer.text.startswith("/") or self._complete_file():
+                    return
+            self.buffer.append_to_history()
+        self.finish(self.buffer.text)
+
+    def _open(self, req):
+        if self.req:
+            req.error = Problem("Une autre saisie est active.")
+            req.event.set()
+            return
+        self.req = req
+        self._action = False
+        self.highlight = -1
+        self.skip_menu = False
+        self._menu = []
+        self._query = None
+        self._picker_time = time.monotonic()
+        if req.mode == "demo":
+            self.demo_start = self._picker_time
+        self.buffer.history = self._history if req.mode == "read" else InMemoryHistory()
+        self.buffer.reset(Document(req.initial))
+        self.app.editing_mode = (
+            EditingMode.VI if req.mode == "read" and self.host.cfg.vim else EditingMode.EMACS
+        )
+        self.app.vi_state.reset()
+        self.app.invalidate()
+
+    def finish(self, value, error=None):
+        req = self.req
+        if req is None:
+            return
+        req.result = value
+        req.error = error
+        self.buffer.reset()
+        self.req = None
+        self._action = True
+        self._cancel_sent = False
+        self.scroll = 0
+        req.event.set()
+        self.app.invalidate()
+
+    def prompt(self, mode, title="", initial="", secret=False, picker=None):
+        if self.stopped.is_set():
+            raise Problem(str(self.last_error or "Console fermée."))
+        req = Request(mode, title, initial, secret, picker)
+        self.loop.call_soon_threadsafe(self._open, req)
+        try:
+            while not req.event.wait(0.15):
+                if self.stopped.is_set():
+                    raise EOFError
+        except KeyboardInterrupt:
+            if not req.event.is_set():
+                self.loop.call_soon_threadsafe(self.finish, None)
+                req.event.wait(1)
+            raise
+        if req.error:
+            raise req.error
+        return req.result
+
+    def choose(self, title, rows, selected="", search=""):
+        if not rows:
+            self.ui.info("Aucun choix disponible.")
+            return None
+        items = [(k, self.ui.clean(v)) for k, v in rows]
+        return self.prompt(
+            "pick",
+            title,
+            search,
+            picker=Picker("pick", self.host.cfg, self.ui.palette, items, selected, search=search),
+        )
+
+    def gallery(self, which, tab=0, search=""):
+        picker = Picker(which, self.host.cfg, self.ui.palette, tab=tab, search=search)
+        title = "Thèmes" if which == "theme" else "Animations"
+        return self.prompt(which, title, search, picker=picker)
+
+    def poke(self):
+        if self.app and self.app.is_running:
+            self.app.invalidate()
+
+    def clear_notice(self):
+        self.answer_until = 0.0
+        self.toast = ("", 0.0)
+
+    def notice(self, message):
+        self.toast = (message, time.monotonic() + 3.6)
+        self.poke()
+
+    def add(self, kind, value):
+        if kind == "ok" and "\n" not in value and len(value) <= 104:
+            self.notice("✓  " + value)
+            return
+        self.toast = ("", 0.0)
+        if kind in ("user", "answer", "warning", "error"):
+            self._tail_key = None
+            self._tail_rows = []
+        if kind == "user":
+            self.clear_notice()
+        self.scroll = 0
+        stamp = time.strftime("%H:%M  ") if self.host.cfg.timestamps else ""
+        self.entries.append(view.Entry(kind, value, stamp))
+        if len(self.entries) > 700:
+            self.entries = self.entries[-600:]
+        self.poke()
+
+    def sync_session(self):
+        self.clear_notice()
+        self._tail_key = None
+        self._tail_rows = []
+        entries = []
+        for turn in self.host.s.turns[-120:]:
+            entries.append(view.Entry("user", self.ui.clean(turn["user"])))
+            entries.append(view.Entry("answer", self.ui.clean(turn["assistant"])))
+        self.entries = entries
+        self.scroll = 0
+        self.poke()
+
+    def _timeline(self, w, h, p, extra=None):
+        rows = []
+        cutoff = h + self.scroll
+        if extra:
+            rows = extra[:]
+        for entry in reversed(self.entries):
+            rows[0:0] = entry.lines(p, w, self.host.cfg.raw)
+            if len(rows) > cutoff:
+                break
+        self.scroll = min(self.scroll, max(0, len(rows) - h))
+        end = len(rows) - self.scroll
+        return rows[max(0, end - h) : end]
+
+    def _log(self, page, p, extra=None):
+        lines = self._timeline(page.w, max(0, page.h - 1), p, extra)
+        for i, row in enumerate(lines):
+            page.at(0, i, row)
+        if self.toast[0] and page.h:
+            page.at(0, page.h - 1, [(p.accent2, view.shorten(self.toast[0], page.w))])
+
+    def _working(self, page, p, activity, now):
+        cfg = self.host.cfg
+        phase = activity.phase
+        elapsed = max(0.0, now - activity.since)
+        if phase == "speak":
+            art_h = min(10, max(3, page.h // 3))
+        elif phase == "think":
+            art_h = min(19, max(4, page.h * 2 // 3))
+        else:
+            art_h = min(9, max(3, page.h // 3))
+        remaining = max(0, page.h - art_h)
+        if self.scroll:
+            self._log(page, p)
+            return
+        text = activity.text
+        tail = []
+        if text:
+            key = (text, phase, p.name, page.w)
+            if self._tail_key != key:
+                safe = self.ui.clean(text[-4500:])
+                kind = "answer" if phase == "speak" else "tool_result"
+                self._tail_rows = view.Entry(kind, safe + "▏").lines(p, page.w, True)
+                self._tail_key = key
+            tail = self._tail_rows[-max(2, remaining - 1) :]
+        before = self._timeline(page.w, max(0, remaining - len(tail) - 1), p)
+        for i, row in enumerate(before):
+            page.at(0, i, row)
+        y = len(before) if phase == "speak" else max(len(before), (page.h - art_h - len(tail)) // 2)
+        box = view.Sheet(page.w, art_h)
+        view.activity(
+            box,
+            p,
+            phase,
+            elapsed,
+            cfg,
+            label=activity.label,
+            energy=activity.power(now),
+            index=activity.scene_index,
+        )
+        page.draw(0, y, box.lines)
+        page.draw(0, y + art_h, tail)
+
+    def _demonstration(self, page, p, now):
+        iteration = int((now - self.demo_start) // 20)
+        t = (now - self.demo_start) % 20
+        tick = t
+        caption = "Accueil"
+        phase = "home"
+        if t >= 13:
+            phase = "speak"
+            caption = "Réponse"
+            tick = t - 13
+        elif t >= 4:
+            phase = "think"
+            caption = "Réflexion"
+            tick = t - 4
+        stage = view.Sheet(page.w, max(page.h - 3, 1))
+        if phase == "home":
+            view.start_page(stage, p, tick, self.host.cfg, True)
+        else:
+            from math import sin
+
+            view.activity(
+                stage, p, phase, tick, self.host.cfg, energy=0.58 + 0.35 * sin(tick * 4.5), index=iteration
+            )
+        page.draw(0, 0, stage.lines)
+        if phase == "home":
+            page.mid(page.h - 3, [(p.accent2, caption)])
+        if phase == "speak":
+            message = "Je peux lire les fichiers du projet, proposer des modifications et lancer les tests."
+            page.mid(page.h - 2, [(p.fg, view.shorten(message[: int(tick * 15)], page.w - 2))])
+
+    def draw(self, width, height):
+        p = self.palette
+        now = time.monotonic()
+        sheet = view.Sheet(width, height)
+        top = 3 if height > 15 else 2 if height >= 7 else 0
+        if top:
+            sheet.at(0, top - 2, view.identity(self.host, width, p))
+        body = view.Sheet(width, max(1, height - top))
+        mode = self.mode
+        cfg = self.host.cfg
+        if self.picker:
+            pick = self.picker
+            if mode == "pick":
+                rows = [(self.ui.clean(r.value), r.label) for r in pick.rows]
+                view.menu(body, p, self.req.title, rows, pick.index)
+            else:
+                rows = [(r.value, r.label, r.paint) for r in pick.rows]
+                t = now - self.start_time if mode == "theme" else now - self._picker_time
+                view.selector(
+                    body,
+                    p,
+                    self.req.title,
+                    rows,
+                    pick.index,
+                    pick.tabs(width < 54),
+                    pick.tab,
+                    t,
+                    themes=mode == "theme",
+                    ascii_only=cfg.tui == "ascii",
+                    speed=cfg.motion,
+                    selected=pick.selected,
+                    demo_phase=pick.phase,
+                )
+        elif mode == "demo":
+            self._demonstration(body, p, now)
+        elif mode == "read" and (options := self._completions()):
+            rows = [(c.display_text, c.display_meta_text) for c in options]
+            view.menu(
+                body,
+                p,
+                "Commandes" if self.buffer.text.startswith("/") else "Fichiers",
+                rows,
+                self.highlight,
+                compact=True,
+            )
+            count = min(max(1, body.h - (3 if body.h >= 6 else 1)), 10, len(rows))
+            avail = max(0, body.h - count - 3)
+            if avail > 0:
+                summary = view.Sheet(width, avail)
+                if self.entries:
+                    self._log(summary, p)
+                elif avail >= 8:
+                    view.start_page(summary, p, now - self.start_time, cfg, True, short=True)
+                body.draw(0, 0, summary.lines)
+        elif (working := self.ui.activity) is not None:
+            self._working(body, p, working, now)
+        elif mode in ("ask", "confirm"):
+            extra = view.Entry("heading", self.ui.clean(self.req.title)).lines(p, width, True)
+            self._log(body, p, extra)
+        elif self.entries:
+            if self.answer_until > now and body.h > 8 and not self.scroll:
+                t = now - (self.answer_until - 0.9)
+                stage = view.Sheet(width, min(7, body.h // 3))
+                view.activity(stage, p, "speak", max(0, t), cfg, energy=0.88)
+                body.draw(0, 0, stage.lines)
+                log = view.Sheet(width, body.h - stage.h)
+                self._log(log, p)
+                body.draw(0, stage.h, log.lines)
+            else:
+                self._log(body, p)
+        else:
+            note = self.toast[0] or (
+                "Tâche en attente   /continue   /cancel" if self.host.s.pending else ""
+            )
+            view.start_page(body, p, now - self.start_time, cfg, bool(self.host.client.key), message=note)
+        sheet.draw(0, top, body.lines)
+        return sheet.lines
+
+    def footer(self, width, height):
+        p = self.palette
+        sheet = view.Sheet(width, height)
+        if self.mode == "theme":
+            if self.picker.tab == 1:
+                action = "Entrée  seconde couleur"
+            else:
+                action = "Entrée  appliquer"
+            line = [
+                (p.muted, "↑↓  choisir    "),
+                (p.accent2, "Tab  composer    "),
+                (p.muted, action + "    Échap  annuler"),
+            ]
+        elif self.mode == "motion":
+            line = [
+                (p.muted, "↑↓  choisir    "),
+                (p.accent2, "Tab  phase    "),
+                (p.muted, "Entrée  appliquer    Échap  annuler"),
+            ]
+        elif self.mode == "pick":
+            line = [(p.muted, "↑↓  choisir    Entrée  valider    Échap  fermer")]
+        elif self.mode in ("confirm", "ask"):
+            line = [(p.muted, "Entrée  valider    Échap  annuler")]
+        elif self.mode == "demo":
+            line = [(p.muted, "Boucle de démonstration    ·    Aucun appel API")]
+        elif self.host.cfg.statusline == "off":
+            return sheet.lines
+        elif self.mode == "work" and self.ui.activity:
+            line = [(p.muted, self.host.s.model), (p.faint, "    ·    "), (p.accent, self.host.s.agent)]
+        else:
+            line = view.footer(self.host, p, width, self.scroll)
+        sheet.at(0, 0, line)
+        return sheet.lines

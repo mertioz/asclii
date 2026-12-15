@@ -1,0 +1,790 @@
+{
+  "date": "2026-12-15",
+  "source": "https://developers.openai.com/api/docs/models/all",
+  "models": {
+    "gpt-6.3-astra": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-6.2-sol": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-6.1-terra": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-6-luna": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-image-2.6-sunburst": {
+      "api": "image_generation",
+      "tools": false
+    },
+    "gpt-image-2.6-flare": {
+      "api": "image_generation",
+      "tools": false
+    },
+    "gpt-image-2.5-sunburst": {
+      "api": "image_generation",
+      "tools": false
+    },
+    "gpt-image-2.5-flare": {
+      "api": "image_generation",
+      "tools": false
+    },
+    "gpt-live-1.1": {
+      "api": "live",
+      "tools": true
+    },
+    "gpt-realtime-2.1": {
+      "api": "realtime",
+      "tools": true,
+      "window": 128000,
+      "reasoning": true
+    },
+    "gpt-realtime-2.1-mini": {
+      "api": "realtime",
+      "tools": true,
+      "window": 128000,
+      "reasoning": true
+    },
+    "gpt-realtime-translate": {
+      "api": "realtime_translation",
+      "tools": false,
+      "window": 16000
+    },
+    "gpt-live-transcribe": {
+      "api": "realtime_transcription",
+      "tools": false
+    },
+    "gpt-realtime-whisper": {
+      "api": "realtime_transcription",
+      "tools": false,
+      "window": 16000
+    },
+    "gpt-realtime-1.5": {
+      "api": "realtime",
+      "tools": true,
+      "window": 32000
+    },
+    "gpt-audio-1.5": {
+      "api": "chat_completions",
+      "tools": true,
+      "window": 128000
+    },
+    "gpt-transcribe": {
+      "api": "transcription",
+      "tools": false
+    },
+    "gpt-6-cyber": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.6-cyber": {
+      "api": "responses",
+      "tools": true,
+      "window": 400000,
+      "input": 272000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-rosalind-research": {
+      "api": "responses",
+      "tools": false
+    },
+    "gpt-oss-120b": {
+      "api": "responses",
+      "tools": true,
+      "window": 131072,
+      "reasoning": true
+    },
+    "gpt-oss-20b": {
+      "api": "responses",
+      "tools": true,
+      "window": 131072,
+      "reasoning": true
+    },
+    "text-embedding-3-large": {
+      "api": "embeddings",
+      "tools": false
+    },
+    "text-embedding-3-small": {
+      "api": "embeddings",
+      "tools": false
+    },
+    "text-embedding-ada-002": {
+      "api": "embeddings",
+      "tools": false
+    },
+    "gpt-6.2-astra": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-6-astra": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-6.1-sol": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-6-sol": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.6-sol": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.6-terra": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.6-luna": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.5": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.5-pro": {
+      "stream": false,
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.4": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.4-pro": {
+      "api": "responses",
+      "tools": true,
+      "window": 1050000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.4-mini": {
+      "api": "responses",
+      "tools": true,
+      "window": 400000,
+      "input": 272000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.2": {
+      "api": "responses",
+      "tools": true,
+      "window": 400000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.2-pro": {
+      "api": "responses",
+      "tools": true,
+      "window": 400000,
+      "search": true,
+      "reasoning": true
+    },
+    "omni-moderation-latest": {
+      "api": "moderation",
+      "tools": false
+    },
+    "chat-latest": {
+      "api": "responses",
+      "tools": true,
+      "window": 400000,
+      "input": 272000
+    },
+    "gpt-image-2": {
+      "api": "image_generation",
+      "tools": false,
+      "deprecated": true
+    },
+    "gpt-image-1.5": {
+      "api": "image_generation",
+      "tools": false,
+      "deprecated": true
+    },
+    "chatgpt-image-latest": {
+      "api": "image_generation",
+      "tools": false,
+      "deprecated": true
+    },
+    "gpt-image-1": {
+      "retired": true,
+      "stream": false,
+      "api": "image_generation",
+      "tools": false,
+      "deprecated": true
+    },
+    "gpt-image-1-mini": {
+      "api": "image_generation",
+      "tools": false,
+      "deprecated": true
+    },
+    "gpt-live-1": {
+      "api": "live",
+      "tools": true,
+      "deprecated": true
+    },
+    "gpt-realtime-2": {
+      "api": "realtime",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000,
+      "reasoning": true
+    },
+    "gpt-realtime": {
+      "api": "realtime",
+      "tools": true,
+      "deprecated": true,
+      "window": 32000
+    },
+    "gpt-audio": {
+      "api": "chat_completions",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000
+    },
+    "gpt-4o-transcribe": {
+      "api": "transcription",
+      "tools": false,
+      "deprecated": true,
+      "window": 16000
+    },
+    "gpt-4o-mini-transcribe": {
+      "api": "transcription",
+      "tools": false,
+      "deprecated": true,
+      "window": 16000
+    },
+    "gpt-4o-transcribe-diarize": {
+      "api": "transcription",
+      "tools": false,
+      "deprecated": true,
+      "window": 16000
+    },
+    "tts-1": {
+      "api": "speech_generation",
+      "tools": false,
+      "deprecated": true
+    },
+    "tts-1-hd": {
+      "api": "speech_generation",
+      "tools": false,
+      "deprecated": true
+    },
+    "whisper-1": {
+      "api": "transcription",
+      "tools": false,
+      "deprecated": true
+    },
+    "gpt-realtime-mini": {
+      "api": "realtime",
+      "tools": true,
+      "deprecated": true,
+      "window": 32000
+    },
+    "gpt-audio-mini": {
+      "api": "chat_completions",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000
+    },
+    "gpt-4o-audio-preview": {
+      "api": "chat_completions",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000
+    },
+    "gpt-4o-mini-audio-preview": {
+      "api": "chat_completions",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000
+    },
+    "gpt-4o-realtime-preview": {
+      "api": "realtime",
+      "tools": true,
+      "deprecated": true,
+      "window": 32000
+    },
+    "gpt-4o-mini-realtime-preview": {
+      "api": "realtime",
+      "tools": true,
+      "deprecated": true,
+      "window": 16000
+    },
+    "gpt-4o-mini-tts": {
+      "api": "speech_generation",
+      "tools": false,
+      "deprecated": true
+    },
+    "gpt-daybreak-red-latest": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "input": 272000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-daybreak-blue-latest": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 1050000,
+      "input": 922000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.4-nano": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "input": 272000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.3-codex": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "input": 272000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.1": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "input": 272000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5-mini": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "input": 272000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5-nano": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "input": 272000,
+      "reasoning": true
+    },
+    "gpt-5-pro": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "search": true,
+      "reasoning": true
+    },
+    "o3-pro": {
+      "stream": false,
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 200000,
+      "reasoning": true
+    },
+    "o3": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 200000,
+      "reasoning": true
+    },
+    "gpt-4.1": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 1047576,
+      "search": true
+    },
+    "gpt-4.1-mini": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 1047576,
+      "search": true
+    },
+    "gpt-4o-mini": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000,
+      "search": true
+    },
+    "gpt-5.3-chat-latest": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000,
+      "input": 272000
+    },
+    "gpt-5.2-chat-latest": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000,
+      "input": 272000
+    },
+    "gpt-5.2-codex": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "input": 272000,
+      "search": true,
+      "reasoning": true
+    },
+    "o3-deep-research": {
+      "api": "responses",
+      "tools": false,
+      "deprecated": true,
+      "window": 200000,
+      "reasoning": true
+    },
+    "o4-mini-deep-research": {
+      "api": "responses",
+      "tools": false,
+      "deprecated": true,
+      "window": 200000,
+      "reasoning": true
+    },
+    "gpt-4.1-nano": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 1047576
+    },
+    "o4-mini": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 200000,
+      "reasoning": true
+    },
+    "o1-pro": {
+      "stream": false,
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 200000,
+      "reasoning": true
+    },
+    "computer-use-preview": {
+      "stream": false,
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 8192
+    },
+    "gpt-4o-mini-search-preview": {
+      "api": "chat_completions",
+      "tools": false,
+      "deprecated": true,
+      "window": 128000
+    },
+    "gpt-4o-search-preview": {
+      "api": "chat_completions",
+      "tools": false,
+      "deprecated": true,
+      "window": 128000
+    },
+    "gpt-4.5-preview": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000
+    },
+    "o3-mini": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 200000,
+      "reasoning": true
+    },
+    "o1": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 200000,
+      "reasoning": true
+    },
+    "o1-mini": {
+      "api": "chat_completions",
+      "tools": false,
+      "deprecated": true,
+      "window": 128000,
+      "reasoning": true
+    },
+    "o1-preview": {
+      "api": "chat_completions",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000,
+      "reasoning": true
+    },
+    "gpt-4o": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000,
+      "search": true
+    },
+    "gpt-4-turbo": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000
+    },
+    "babbage-002": {
+      "api": "completions",
+      "tools": false,
+      "deprecated": true
+    },
+    "chatgpt-4o-latest": {
+      "api": "responses",
+      "tools": false,
+      "deprecated": true,
+      "window": 128000
+    },
+    "gpt-5.1-codex": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.1-codex-max": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "search": true,
+      "reasoning": true
+    },
+    "gpt-5.1-codex-mini": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "reasoning": true
+    },
+    "gpt-5-codex": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 400000,
+      "input": 272000,
+      "search": true,
+      "reasoning": true
+    },
+    "codex-mini-latest": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 200000
+    },
+    "davinci-002": {
+      "api": "completions",
+      "tools": false,
+      "deprecated": true
+    },
+    "gpt-3.5-turbo": {
+      "retired": true,
+      "stream": false,
+      "api": "responses",
+      "tools": false,
+      "deprecated": true,
+      "window": 16385
+    },
+    "gpt-4": {
+      "api": "responses",
+      "tools": false,
+      "deprecated": true,
+      "window": 8192
+    },
+    "gpt-4-turbo-preview": {
+      "stream": false,
+      "api": "responses",
+      "tools": false,
+      "deprecated": true,
+      "window": 128000
+    },
+    "gpt-5.1-chat-latest": {
+      "retired": true,
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000,
+      "input": 272000
+    },
+    "gpt-5-chat-latest": {
+      "api": "responses",
+      "tools": true,
+      "deprecated": true,
+      "window": 128000,
+      "input": 272000
+    },
+    "text-moderation-latest": {
+      "api": "moderation",
+      "tools": false,
+      "deprecated": true
+    },
+    "text-moderation-stable": {
+      "api": "moderation",
+      "tools": false,
+      "deprecated": true
+    }
+  },
+  "snapshots": {
+    "gpt-image-2.5-sunburst-2026-09-08": "gpt-image-2.5-sunburst",
+    "gpt-image-2.5-flare-2026-09-08": "gpt-image-2.5-flare",
+    "gpt-5.5-2026-04-23": "gpt-5.5",
+    "gpt-5.5-pro-2026-04-23": "gpt-5.5-pro",
+    "gpt-5.4-2026-03-05": "gpt-5.4",
+    "gpt-5.4-pro-2026-03-05": "gpt-5.4-pro",
+    "gpt-5.4-mini-2026-03-17": "gpt-5.4-mini",
+    "gpt-5.2-2025-12-11": "gpt-5.2",
+    "gpt-5.2-pro-2025-12-11": "gpt-5.2-pro",
+    "omni-moderation-2024-09-26": "omni-moderation-latest",
+    "gpt-image-2-2026-04-21": "gpt-image-2",
+    "gpt-image-1.5-2025-12-16": "gpt-image-1.5",
+    "gpt-realtime-2025-08-28": "gpt-realtime",
+    "gpt-audio-2025-08-28": "gpt-audio",
+    "gpt-4o-mini-transcribe-2025-03-20": "gpt-4o-mini-transcribe",
+    "gpt-4o-mini-transcribe-2025-12-15": "gpt-4o-mini-transcribe",
+    "gpt-realtime-mini-2025-10-06": "gpt-realtime-mini",
+    "gpt-realtime-mini-2025-12-15": "gpt-realtime-mini",
+    "gpt-audio-mini-2025-10-06": "gpt-audio-mini",
+    "gpt-audio-mini-2025-12-15": "gpt-audio-mini",
+    "gpt-4o-audio-preview-2025-06-03": "gpt-4o-audio-preview",
+    "gpt-4o-audio-preview-2024-12-17": "gpt-4o-audio-preview",
+    "gpt-4o-audio-preview-2024-10-01": "gpt-4o-audio-preview",
+    "gpt-4o-mini-audio-preview-2024-12-17": "gpt-4o-mini-audio-preview",
+    "gpt-4o-realtime-preview-2025-06-03": "gpt-4o-realtime-preview",
+    "gpt-4o-realtime-preview-2024-12-17": "gpt-4o-realtime-preview",
+    "gpt-4o-realtime-preview-2024-10-01": "gpt-4o-realtime-preview",
+    "gpt-4o-mini-realtime-preview-2024-12-17": "gpt-4o-mini-realtime-preview",
+    "gpt-4o-mini-tts-2025-03-20": "gpt-4o-mini-tts",
+    "gpt-4o-mini-tts-2025-12-15": "gpt-4o-mini-tts",
+    "gpt-5.4-nano-2026-03-17": "gpt-5.4-nano",
+    "gpt-5.1-2025-11-13": "gpt-5.1",
+    "gpt-5-2025-08-07": "gpt-5",
+    "gpt-5-mini-2025-08-07": "gpt-5-mini",
+    "gpt-5-nano-2025-08-07": "gpt-5-nano",
+    "gpt-5-pro-2025-10-06": "gpt-5-pro",
+    "o3-pro-2025-06-10": "o3-pro",
+    "o3-2025-04-16": "o3",
+    "gpt-4.1-2025-04-14": "gpt-4.1",
+    "gpt-4.1-mini-2025-04-14": "gpt-4.1-mini",
+    "gpt-4o-mini-2024-07-18": "gpt-4o-mini",
+    "o3-deep-research-2025-06-26": "o3-deep-research",
+    "o4-mini-deep-research-2025-06-26": "o4-mini-deep-research",
+    "gpt-4.1-nano-2025-04-14": "gpt-4.1-nano",
+    "o4-mini-2025-04-16": "o4-mini",
+    "o1-pro-2025-03-19": "o1-pro",
+    "computer-use-preview-2025-03-11": "computer-use-preview",
+    "gpt-4o-mini-search-preview-2025-03-11": "gpt-4o-mini-search-preview",
+    "gpt-4o-search-preview-2025-03-11": "gpt-4o-search-preview",
+    "gpt-4.5-preview-2025-02-27": "gpt-4.5-preview",
+    "o3-mini-2025-01-31": "o3-mini",
+    "o1-2024-12-17": "o1",
+    "o1-mini-2024-09-12": "o1-mini",
+    "o1-preview-2024-09-12": "o1-preview",
+    "gpt-4o-2024-11-20": "gpt-4o",
+    "gpt-4o-2024-08-06": "gpt-4o",
+    "gpt-4o-2024-05-13": "gpt-4o",
+    "gpt-4-turbo-2024-04-09": "gpt-4-turbo",
+    "gpt-3.5-turbo-0125": "gpt-3.5-turbo",
+    "gpt-3.5-turbo-1106": "gpt-3.5-turbo",
+    "gpt-3.5-turbo-instruct": "gpt-3.5-turbo",
+    "gpt-4-0613": "gpt-4",
+    "gpt-4-0314": "gpt-4",
+    "gpt-4-0125-preview": "gpt-4-turbo-preview",
+    "gpt-4-1106-vision-preview": "gpt-4-turbo-preview",
+    "text-moderation-007": "text-moderation-stable"
+  }
+}

@@ -1,0 +1,360 @@
+"""Éditeur à complétion contextuelle et sélecteur filtrable, sans écran alternatif."""
+
+from __future__ import annotations
+
+import os
+import re
+import time
+
+from prompt_toolkit import PromptSession
+from prompt_toolkit.application import Application
+from prompt_toolkit.completion import Completer, Completion
+from prompt_toolkit.enums import EditingMode
+from prompt_toolkit.filters import completion_is_selected, has_completions
+from prompt_toolkit.history import InMemoryHistory
+from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.keys import Keys
+from prompt_toolkit.layout import Layout, Window
+from prompt_toolkit.layout.controls import FormattedTextControl
+from prompt_toolkit.output import ColorDepth
+from prompt_toolkit.styles import Style
+
+from .common import redact
+from .models import MODELS, efforts
+from .palette import available
+from .ui import PETS
+
+
+def depth(ui):
+    return ColorDepth.DEPTH_1_BIT if ui.plain or "NO_COLOR" in os.environ else ColorDepth.TRUE_COLOR
+
+
+def choose(ui, title, entries, selected="", search=""):
+    if not entries:
+        ui.info("Aucun choix disponible.")
+        return None
+    data = [(str(k), ui.clean(k), ui.clean(v)) for k, v in entries]
+    term = search
+    active = 0
+    size = max(3, min(12, ui.console.height - 7))
+
+    def matches():
+        tokens = term.casefold().split()
+        return [r for r in data if all(t in (r[1] + " " + r[2]).casefold() for t in tokens)]
+
+    active = next((i for i, r in enumerate(matches()) if r[0] == selected), 0)
+
+    def render():
+        filtered = matches()
+        n = len(filtered)
+        width = max(25, ui.console.width - 5)
+        keywidth = min(max(len(row[1]) for row in data) + 2, max(12, width // 2))
+        lines = [
+            ("bold " + ui.a, "  ◆ " + ui.clean(title) + "  "),
+            ("", term + "▏"),
+            (ui.muted, f"  {n}/{len(data)}\n"),
+        ]
+        start = min(max(0, active - size // 2), max(0, n - size))
+        for i, row in enumerate(filtered[start : start + size], start):
+            name = row[1] if len(row[1]) <= keywidth else row[1][: keywidth - 1] + "…"
+            line = ("› " if active == i else "  ") + name.ljust(keywidth) + " " + row[2]
+            lines.append(
+                (
+                    "reverse bold" if active == i else ui.light if row[0] == selected else "",
+                    "  " + line[:width] + "\n",
+                )
+            )
+        if not n:
+            lines.append((ui.amber, "    Aucun résultat\n"))
+        lines.append((ui.muted, "  ↑↓ naviguer   Entrée choisir   Échap fermer   Tape pour filtrer"))
+        return lines
+
+    keys = KeyBindings()
+
+    @keys.add("up")
+    @keys.add("down")
+    @keys.add("pageup")
+    @keys.add("pagedown")
+    @keys.add("c-n")
+    @keys.add("c-p")
+    def move(event):
+        nonlocal active
+        step = {"up": -1, "down": 1, "pageup": -size, "pagedown": size, "c-n": 1, "c-p": -1}[
+            event.key_sequence[0].key
+        ]
+        n = max(1, len(matches()))
+        active = (active + step) % n if abs(step) == 1 else max(0, min(active + step, n - 1))
+
+    @keys.add("enter")
+    def accept(event):
+        result = matches()
+        if result:
+            event.app.exit(result=result[active][0])
+
+    @keys.add("escape", eager=True)
+    @keys.add("c-c")
+    @keys.add("c-d")
+    def cancel(event):
+        event.app.exit(result=None)
+
+    @keys.add("backspace")
+    @keys.add("c-u")
+    @keys.add(Keys.Any)
+    @keys.add(Keys.BracketedPaste)
+    def type_text(event):
+        nonlocal term, active
+        key = event.key_sequence[0].key
+        if key in ("c-h", "backspace"):
+            term = term[:-1]
+        elif key == "c-u":
+            term = ""
+        elif event.data.isprintable():
+            term = (term + event.data)[:150]
+        active = 0
+
+    window = Window(
+        FormattedTextControl(render, focusable=True, show_cursor=False),
+        wrap_lines=False,
+        height=lambda: min(len(matches()) or 1, size) + 2,
+        dont_extend_height=True,
+    )
+    app = Application(layout=Layout(window), key_bindings=keys, erase_when_done=True, color_depth=depth(ui))
+    app.ttimeoutlen = 0.07
+    return app.run()
+
+
+class CommandHistory(InMemoryHistory):
+    def append_string(self, string):
+        if redact(string) == string and not re.match(r"^/(?:connect|login|auth|key)\b", string, re.I):
+            super().append_string(string)
+
+
+class Suggestions(Completer):
+    def __init__(self, app):
+        self.app = app
+        self.files = []
+        self.refreshed = 0
+        self.folder = None
+
+    def get_completions(self, document, complete_event):
+        value = document.text_before_cursor
+        app = self.app
+        if value.startswith("/") and " " not in value:
+            term = value[1:].lower()
+            for name, description in app.registry.suggestions(app, term):
+                yield Completion(
+                    "/" + name, start_position=-len(value), display="/" + name, display_meta=description
+                )
+            return
+        if value.startswith("/"):
+            base, _, arg = value[1:].partition(" ")
+            canonical = app.registry.canonical(base)
+            if canonical in ("connect", "login"):
+                return
+            choices = {
+                "model": app.models_seen or list(dict.fromkeys([*app.cfg.recent_models, *MODELS.keys()])),
+                "agent": list(app.ext.agents),
+                "agents": list(app.ext.agents),
+                "theme": [
+                    *available(app.cfg),
+                    "mix",
+                    "primary",
+                    "secondary",
+                    "save",
+                    "reset",
+                    "duos",
+                    "list",
+                ],
+                "animations": [
+                    "demo",
+                    "accueil",
+                    "réflexion",
+                    "réponse",
+                    "outils",
+                    "calme",
+                    "normal",
+                    "rapide",
+                    "reset",
+                ],
+                "pet": list(PETS),
+                "eco": ["on", "off", "status"],
+                "window": ["soonest", "2h", "8h"],
+                "budget": ["tokens", "usd", "off"],
+                "usage": ["last", "project", "all"],
+                "effort": efforts(app.s.model),
+                "permissions": ["ask", "read", "auto", "full"],
+                "goal": ["status", "pause", "resume", "clear", "done"],
+                "mcp": ["list", "add", "connect", "disconnect", "login", "remove", "tools", "call"],
+                "skills": list(app.ext.skills),
+                "presets": list(app.cfg.presets),
+                "diff": ["turn", "staged", "head", "branch"],
+                "config": [
+                    "model",
+                    "theme",
+                    "pet",
+                    "max_steps",
+                    "shell_timeout",
+                    "context_chars",
+                    "max_output_tokens",
+                ],
+            }
+            if canonical in (
+                "persistent",
+                "fast",
+                "raw",
+                "remote",
+                "privacy",
+                "vim",
+                "caffeinate",
+                "timestamps",
+                "thinking",
+                "auto-approve",
+                "web",
+            ):
+                choices[canonical] = ["on", "off"]
+            if canonical in choices:
+                for candidate in choices[canonical]:
+                    if arg.lower() in candidate.lower():
+                        yield Completion(candidate, start_position=-len(arg))
+                return
+        match = re.search(r'(?:^|\s)@("[^"]*|[^\s"]*)$', value)
+        if match:
+            arg = match.group(1)
+        elif value.lower().startswith(("/mention ", "/add ", "/read ", "/attach ")):
+            arg = value.partition(" ")[-1]
+        else:
+            return
+        if time.monotonic() - self.refreshed > 6 or self.folder != app.ws.root:
+            self.files = list(app.ws.files(limit=3000))
+            self.folder = app.ws.root
+            self.refreshed = time.monotonic()
+        term = arg.lower().lstrip('"').replace("\\", "/")
+        for rel in self.files:
+            if term in rel.lower():
+                label = f'"{rel}"' if " " in rel else rel
+                yield Completion(label, start_position=-len(arg), display=rel)
+
+
+class Editor:
+    def __init__(self, app):
+        self.app = app
+        ui = app.ui
+        keys = KeyBindings()
+
+        @keys.add("escape", "enter")
+        def newline(e):
+            e.current_buffer.insert_text("\n")
+
+        @keys.add("tab", filter=has_completions)
+        def use(e):
+            b = e.current_buffer
+            state = b.complete_state
+            if state and state.completions:
+                c = state.current_completion or state.completions[0]
+                b.apply_completion(c)
+                if b.text.startswith("/") and not b.text.endswith(" "):
+                    b.insert_text(" ")
+
+        @keys.add("enter", filter=completion_is_selected)
+        def run_selected(e):
+            e.current_buffer.validate_and_handle()
+
+        @keys.add("escape", filter=has_completions)
+        def dismiss(e):
+            e.current_buffer.cancel_completion()
+
+        @keys.add("c-l")
+        def clear(e):
+            e.app.renderer.clear()
+
+        for cmd, key in app.cfg.keymap.items():
+
+            def quick(e, command=cmd):
+                if command not in ("new", "sessions") and e.current_buffer.text:
+                    app.draft = e.current_buffer.text
+                e.app.exit(result="/" + command)
+
+            try:
+                keys.add(key)(quick)
+            except ValueError:
+                ui.warn(f"Touche inconnue ignorée · {key}")
+        style = Style.from_dict(
+            {
+                "completion-menu": "bg:" + ui.palette.panel + " " + ui.light,
+                "completion-menu.completion": "bg:" + ui.palette.panel + " " + ui.a,
+                "completion-menu.completion.current": "bg:"
+                + ui.palette.active
+                + " "
+                + ui.palette.focus
+                + " bold",
+                "completion-menu.meta.completion": "bg:" + ui.palette.panel + " " + ui.muted,
+                "completion-menu.meta.completion.current": "bg:" + ui.palette.active + " " + ui.light,
+                "scrollbar.background": "bg:" + ui.palette.border,
+                "scrollbar.button": "bg:" + ui.b,
+                "bottom-toolbar": "noreverse " + ui.muted,
+                "prompt": "bold " + ui.a,
+                "placeholder": "italic " + ui.muted,
+            }
+        )
+        if not hasattr(ui, "history"):
+            ui.history = CommandHistory()
+        self.session = PromptSession(
+            message=self.prompt,
+            style=style,
+            history=ui.history,
+            enable_open_in_editor=True,
+            completer=Suggestions(app),
+            complete_while_typing=True,
+            reserve_space_for_menu=6,
+            key_bindings=keys,
+            bottom_toolbar=self.status if not ui.plain and app.cfg.statusline != "off" else None,
+            placeholder=[("class:placeholder", "Décris ta tâche ou tape /")] if not ui.plain else "",
+            prompt_continuation=lambda width, *_: [(ui.muted, "  · ".ljust(width))],
+            color_depth=depth(ui),
+            editing_mode=EditingMode.VI if app.cfg.vim else EditingMode.EMACS,
+            complete_in_thread=True,
+        )
+        self.session.app.ttimeoutlen = 0.12
+
+    def prompt(self):
+        ui = self.app.ui
+        if ui.plain:
+            return "asclii> "
+        return [("bold " + ui.a, "  ❯ ")]
+
+    def status(self):
+        a = self.app
+        s = a.s
+        counts = s.usage_total()
+        fields = {
+            "agent": s.agent,
+            "model": s.model,
+            "mode": "Persistent 24 h" if s.persistent else s.effort,
+            "tokens": f"{counts['input'] + counts['output']:,} tok".replace(",", " "),
+            "permissions": {
+                "ask": "confirmer",
+                "read": "lecture",
+                "auto": "édition auto",
+                "full": "accès complet",
+            }[a.permission]
+            if a.ext.agents[s.agent][2]
+            else "lecture",
+            "cwd": s.root.name,
+            "id": s.short,
+            "branch": a.branch,
+        }
+        bits = [fields[f] for f in a.cfg.statusline.split() if f in fields and fields[f]]
+        if a.attachments:
+            bits.append(f"{len(a.attachments)} pièce(s)")
+        if s.goal_status == "active":
+            bits.append("objectif")
+        if s.pending:
+            bits.append("/continue")
+        if not a.client.key:
+            bits.append("/connect")
+        return [(a.ui.muted, "  " + a.ui.clean("  ·  ".join(bits))[: max(5, a.ui.console.width - 3)])]
+
+    def read(self):
+        text = self.app.draft
+        self.app.draft = ""
+        return self.session.prompt(default=text)

@@ -1,0 +1,388 @@
+"""Point d'entrée partagé par asclii.exe, python -m asclii et le lanceur local."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from . import __version__
+from .common import ASTRA, Problem, atomic_write, redact, safe_text
+
+HELP = """Démarrage
+  asclii                                ouvrir le terminal interactif
+  asclii demo                           voir les animations en boucle, sans appel API
+  asclii themes                         prévisualiser et composer une palette
+  asclii login                          enregistrer la clé en saisie masquée
+  asclii models                         lister les modèles de ta clé
+  asclii doctor --online                vérifier l’accès au catalogue
+  asclii resume --last                  revenir à la dernière discussion du dossier
+  asclii exec -a plan "Analyse ce code"
+  asclii --eco                          contexte resserré sur le modèle choisi
+  asclii quick "Explique une closure"   question isolée sans outils
+  asclii exec --budget-usd 0.50 "Corrige et teste"
+  asclii --window 8h --background "Analyse le dépôt"
+  asclii exec --json "Explique ce projet"
+  asclii --persistent                   activer Persistent sur GPT-6.3 Astra
+  asclii /help                          lister les commandes disponibles
+
+Dans le terminal, tape / pour les commandes, @ pour les fichiers et Ctrl+C pour interrompre.
+Une tâche distante peut rester active après Ctrl+C. Utilise /continue ou /cancel."""
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Problem("Arguments incorrects. Consulte asclii --help.")
+
+
+def parser():
+    p = Parser(
+        prog="asclii",
+        usage="asclii [options] [exec | resume | login | models | doctor | /commande] [demande]",
+        description="ASCLII  ·  agents OpenAI pour PowerShell",
+        add_help=False,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=HELP,
+        allow_abbrev=False,
+    )
+    p._positionals.title = "Demande ou commande"
+    p._optionals.title = "Options"
+    p.add_argument("-h", "--help", action="help", help="afficher cette aide")
+    p.add_argument(
+        "--eco",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="optimiser le contexte et l’effort automatique",
+    )
+    p.add_argument("--quick", action="store_true", help="question isolée, sans outils ni historique")
+    p.add_argument("--window", choices=["soonest", "2h", "8h"], help="fenêtre de traitement différé OpenAI")
+    p.add_argument(
+        "--budget-usd", metavar="USD", help="pause entre deux appels selon le coût estimé de la session"
+    )
+    p.add_argument("--budget-tokens", type=int, metavar="N", help="pause selon les tokens déclarés")
+    p.add_argument(
+        "--max-output-tokens", type=int, metavar="N", help="maximum par réponse texte, raisonnement compris"
+    )
+    p.add_argument("--max-steps", type=int, metavar="N", help="pause après N appels par exécution")
+    p.add_argument(
+        "-V",
+        "--version",
+        "-v",
+        action="version",
+        version="asclii " + __version__,
+        help="afficher la version",
+    )
+    p.add_argument("-C", "--cd", "--cwd", metavar="DOSSIER", help="choisir le projet")
+    p.add_argument("-m", "--model", help="modèle OpenAI ou alias astra, sol, terra, luna")
+    p.add_argument("-p", "--provider", default="openai", help="fournisseur (openai)")
+    p.add_argument(
+        "-a",
+        "--agent",
+        "--mode",
+        help="code, plan, ask, debug, review, test, docs, explore ou orchestrator",
+    )
+    p.add_argument("-r", "--resume", nargs="?", const="last", metavar="ID", help="reprendre une session")
+    p.add_argument("--last", "--continue", action="store_true", help="dernière session du dossier")
+    p.add_argument(
+        "--effort", "--reasoning", "--variant", help="auto, low, medium, high, xhigh ou max selon le modèle"
+    )
+    p.add_argument(
+        "--persistent",
+        "--persist",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="raisonnement natif sur 24 h, avec stockage OpenAI",
+    )
+    p.add_argument("--fast", action="store_true", help="niveau de service Fast payant")
+    p.add_argument(
+        "--search", "--web", action="store_true", help="autoriser la recherche web pour cette demande"
+    )
+    p.add_argument("--background", "--detach", action="store_true", help="détacher un tour OpenAI")
+    p.add_argument(
+        "--permissions",
+        "--sandbox",
+        choices=["ask", "read", "auto", "read-only", "workspace-write", "full"],
+        help="full autorise aussi PowerShell hors projet, sans confirmation",
+    )
+    p.add_argument(
+        "--full-auto",
+        "--auto-approve",
+        action="store_true",
+        help="autoriser les éditions structurées du projet",
+    )
+    p.add_argument("--read-only", action="store_true", help="lecture seule")
+    p.add_argument(
+        "-i",
+        "--image",
+        "--attach",
+        dest="attach",
+        action="append",
+        default=[],
+        metavar="FICHIER",
+        help="joindre un fichier du projet",
+    )
+    p.add_argument("--json", action="store_true", help="événements JSON Lines")
+    p.add_argument("--plain", "--no-color", action="store_true", help="affichage sans couleur")
+    p.add_argument("-q", "--quiet", action="store_true", help="uniquement la réponse finale")
+    p.add_argument(
+        "-o",
+        "--output-last-message",
+        "--output",
+        dest="output",
+        metavar="FICHIER",
+        help="enregistrer la réponse dans un nouveau fichier",
+    )
+    p.add_argument("--online", action="store_true", help="tester le catalogue depuis doctor")
+    p.add_argument(
+        "--all", action="store_true", help="catalogue de référence ou sessions de tous les dossiers"
+    )
+    p.add_argument(
+        "--with-api-key", "--stdin", action="store_true", help="login uniquement, lire la clé dans un tube"
+    )
+    p.add_argument("--list-commands", action="store_true", help="inventaire des commandes et alias")
+    p.add_argument("--interactive", action="store_true", help="continuer en interactif après l’action")
+    p.add_argument(
+        "words", nargs="*", metavar="TEXTE", help="demande, commande ou - pour lire l’entrée standard"
+    )
+    return p
+
+
+def run(opt):
+    from .application import App
+    from .context import attach
+    from .models import is_astra, normalize, validate_effort
+    from .state import Session, Store, data_home
+    from .ui import UI
+
+    if opt.provider.lower() != "openai":
+        raise Problem("Fournisseur disponible · OpenAI.")
+    cwd = Path(opt.cd or os.getcwd()).expanduser().resolve(strict=True)
+    words = list(opt.words)
+    op = words[0].lower() if words else ""
+    is_exec = op in ("exec", "e", "run")
+    if is_exec:
+        words.pop(0)
+        op = words[0].lower() if words else ""
+    if opt.with_api_key and op not in ("login", "connect", "auth", "/login", "/connect"):
+        raise Problem("--with-api-key s’utilise avec asclii login uniquement.")
+    if opt.quiet and opt.json:
+        raise Problem("Choisis --quiet ou --json.")
+    store = Store(data_home())
+    cfg = store.config
+    if opt.eco is not None:
+        cfg.temporary("optimization", "eco" if opt.eco else "balanced")
+    if opt.max_steps is not None:
+        if not 1 <= opt.max_steps <= 1000:
+            raise Problem("--max-steps attend un nombre de 1 à 1000.")
+        cfg.temporary("max_steps", opt.max_steps)
+    if opt.max_output_tokens is not None:
+        if not (opt.max_output_tokens == 0 or 256 <= opt.max_output_tokens <= 128000):
+            raise Problem("--max-output-tokens attend un nombre de 256 à 128000 ou 0.")
+        cfg.temporary("max_output_tokens", opt.max_output_tokens)
+    ui = UI(cfg, json_mode=opt.json, plain=opt.plain, quiet=opt.quiet)
+    if opt.list_commands:
+        from .commands import load_commands
+
+        reg = load_commands()
+        ui.table(
+            ("Commande", "Alias", "Usage"),
+            [
+                ("/" + cmd.name, " ".join("/" + k for k in cmd.aliases), cmd.help)
+                for cmd in sorted(reg.commands.values(), key=lambda c: c.name)
+            ],
+            kind="commands",
+        )
+        return 0
+    resume = opt.resume or ("last" if opt.last else "")
+    if op in ("resume", "continue"):
+        words.pop(0)
+        if not resume:
+            resume = words.pop(0) if words else "last"
+    if resume:
+        session = store.get(resume, cwd)
+        session.archived = False
+    else:
+        session = Session(str(cwd), cfg.model, cfg.effort)
+    if opt.model:
+        session.model = normalize(opt.model)
+        session.effort = "auto"
+    if opt.agent == "persistent":
+        opt.persistent = True
+        opt.agent = None
+    if opt.effort == "persistent":
+        opt.persistent = True
+        opt.effort = None
+    if opt.effort:
+        validate_effort(session.model, opt.effort)
+        session.effort = opt.effort
+        session.persistent = False
+    if opt.persistent and opt.effort:
+        raise Problem("Persistent ne se combine pas avec --effort. Choisis l’une de ces options.")
+    if opt.persistent and not opt.model and not resume:
+        session.model = ASTRA
+        session.effort = "auto"
+    if opt.persistent is not None:
+        session.persistent = opt.persistent
+    if session.persistent and not is_astra(session.model):
+        raise Problem("Persistent nécessite gpt-6.3-astra.")
+    if opt.fast:
+        session.fast = True
+    if opt.window:
+        session.completion_window = opt.window
+    if session.completion_window != "soonest":
+        from .meter import WINDOWS, model_name
+
+        if session.fast or model_name(session.model) not in WINDOWS:
+            raise Problem("La fenêtre différée exige un modèle compatible au tarif Standard.")
+    if opt.budget_tokens is not None or opt.budget_usd is not None:
+        from .meter import set_budget
+
+        if opt.budget_tokens is not None:
+            set_budget(session, "tokens", opt.budget_tokens)
+        if opt.budget_usd is not None:
+            set_budget(session, "usd", opt.budget_usd)
+    if session.pending and (
+        opt.model
+        or opt.agent
+        or opt.fast
+        or opt.effort
+        or opt.window
+        or opt.quick
+        or opt.eco is not None
+        or opt.max_output_tokens is not None
+        or opt.persistent is not None
+    ):
+        raise Problem("Termine ou annule le tour en attente avant de changer son modèle ou ses options.")
+    permission = opt.permissions or ("read" if cfg.read_only else "ask")
+    if opt.full_auto:
+        permission = "auto"
+    if opt.read_only:
+        permission = "read"
+    permission = {"read-only": "read", "workspace-write": "auto"}.get(permission, permission)
+    app = App(store, ui, session, permission=permission)
+    try:
+        app.quick = opt.quick
+        if opt.agent:
+            session.agent = app.resolve_agent(opt.agent)
+        if opt.attach:
+            app.attachments = [attach(app.ws, f, app.client.key) for f in opt.attach]
+        if permission == "full":
+            ui.warn("Accès complet · les commandes Windows de l’agent ne demandent pas confirmation.")
+        if session.persistent and not session.pending:
+            ui.warn("Persistent · jusqu’à 24 h par tour avec stockage OpenAI et consommation variable.")
+        if opt.output:
+            target = Path(opt.output).expanduser().resolve()
+            if target.exists():
+                raise Problem("Le fichier de sortie existe déjà.")
+        result = None
+        command_map = {
+            "login": "connect",
+            "auth": "connect",
+            "connect": "connect",
+            "logout": "logout",
+            "doctor": "doctor",
+            "theme": "theme",
+            "themes": "themes",
+            "animations": "animations",
+            "demo": "demo",
+            "models": "models",
+            "model": "model",
+            "agents": "agents",
+            "sessions": "sessions",
+            "status": "status",
+            "init": "init",
+            "review": "review",
+            "help": "help",
+            "mcp": "mcp",
+            "usage": "usage",
+            "context": "context",
+            "cost": "cost",
+            "budget": "budget",
+            "quick": "quick",
+            "eco": "eco",
+            "fork": "fork",
+            "config": "config",
+            "commands": "help",
+            "version": "about",
+            "plan": "plan",
+            "providers": "provider",
+            "parallel": "parallel",
+            "spawn": "spawn",
+        }
+        if not is_exec and op in command_map:
+            words[0] = "/" + command_map[op]
+            if op == "models" and len(words) == 1 and not opt.all:
+                words.append("list")
+            if op in ("cost", "usage") and len(words) == 1 and not resume and not opt.all:
+                words.append("project")
+        if opt.online and words and words[0] == "/doctor":
+            words.append("online")
+        if opt.all and words and words[0] in ("/models", "/sessions", "/usage", "/cost"):
+            words.append("all")
+        if opt.with_api_key:
+            words.append("--stdin")
+        if is_exec and not words and not session.pending and not sys.stdin.isatty():
+            words = ["-"]
+        if is_exec and not words and not session.pending:
+            raise Problem('Donne une demande. Exemple  asclii exec "Analyse les tests"')
+        if words:
+            prompt = " ".join(words)
+            if prompt == "-":
+                if sys.stdin.isatty():
+                    raise Problem("Utilise un tube pour passer la demande sur stdin.")
+                prompt = sys.stdin.read()
+                result = app.ask(prompt, detach=opt.background, search=opt.search)
+            elif prompt.startswith("/") or not is_exec and prompt.startswith("!"):
+                result = app.execute(prompt)
+            else:
+                result = app.ask(prompt, detach=opt.background, search=opt.search)
+        elif resume and session.pending and (is_exec or op == "continue"):
+            result = app.ask(resume=True)
+        elif resume and not ui.interactive:
+            ui.info(f"{session.short} · {session.name}")
+            if session.last:
+                ui.answer(session.last)
+            if session.pending:
+                ui.info("Tour en attente. /continue pour le reprendre.")
+            return 0
+        elif resume and session.last:
+            ui.info(f"Reprise · {session.name} · {session.short}")
+            ui.answer(session.last[:6000])
+        if opt.output:
+            if not isinstance(result, str) or not result:
+                raise Problem("Aucune réponse finale à écrire.")
+            atomic_write(target, result.encode(), exclusive=True)
+        if opt.interactive or not (words or is_exec or opt.background or result):
+            return app.loop()
+        if session.pending and opt.background:
+            ui.info(f"Reprise · asclii exec resume {session.short}")
+            ui.emit("detached", session=session.id, response=session.pending.get("rid"))
+        return 0
+    except (KeyboardInterrupt, EOFError):
+        ui.error("Interrompu.")
+        return 130
+    except Exception as err:
+        ui.error(str(err) or type(err).__name__)
+        if app.s.pending:
+            ui.info(f"Tour enregistré · asclii resume {app.s.short}")
+        if os.getenv("ASCLII_DEBUG") == "1":
+            raise
+        return 1
+    finally:
+        app.close()
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr, sys.stdin):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    try:
+        return run(parser().parse_intermixed_args())
+    except KeyboardInterrupt:
+        return 130
+    except Exception as ex:
+        if os.getenv("ASCLII_DEBUG") == "1":
+            raise
+        print("asclii · " + redact(safe_text(str(ex)), os.getenv("OPENAI_API_KEY", "")), file=sys.stderr)
+        return 1

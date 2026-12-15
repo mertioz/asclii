@@ -1,0 +1,170 @@
+"""Le catalogue en ligne fait foi. Les métadonnées locales ne filtrent jamais une clé."""
+
+from __future__ import annotations
+
+import json
+import re
+from importlib.resources import files
+from pathlib import Path
+
+from .common import ASTRA, Problem, fingerprint, load_json, redact, timestamp, write_json
+
+CATALOG = json.loads(files("asclii").joinpath("catalog.json").read_text(encoding="utf-8"))
+MODELS = CATALOG["models"]
+SNAPSHOTS = CATALOG["snapshots"]
+EFFORTS = ("auto", "none", "minimal", "low", "medium", "high", "xhigh", "max")
+ENDPOINTS = {
+    "responses": "Agent",
+    "chat_completions": "Chat",
+    "completions": "Texte",
+    "image_generation": "Image",
+    "transcription": "Transcription",
+    "speech_generation": "Voix",
+    "embeddings": "Vecteurs",
+    "moderation": "Modération",
+    "live": "Live",
+    "realtime": "Temps réel",
+    "realtime_translation": "Traduction en direct",
+    "realtime_transcription": "Dictée en direct",
+}
+ALIASES = {
+    "astra": ASTRA,
+    "6.3": ASTRA,
+    "gpt-6.3": ASTRA,
+    "astra-6.3": ASTRA,
+    "sol": "gpt-6.2-sol",
+    "terra": "gpt-6.1-terra",
+    "luna": "gpt-6-luna",
+    "codex": "gpt-5.3-codex",
+}
+
+
+def normalize(name: str) -> str:
+    name = name.strip().removeprefix("openai/")
+    if redact(name) != name:
+        raise Problem("Ce champ attend un identifiant de modèle. Utilise /connect pour la clé API.")
+    short = re.sub(" +", "-", name.lower())
+    if short in ALIASES:
+        return ALIASES[short]
+    if short in MODELS or short in SNAPSHOTS:
+        return short
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9:_./@-]{0,255}", name):
+        raise Problem("Identifiant de modèle invalide. Consulte /models.")
+    return name
+
+
+def model_info(model: str) -> dict:
+    name = model.split(":")[1] if model.startswith("ft:") and ":" in model else model
+    if name == "gpt-3.5-turbo-instruct":
+        return {"api": "completions", "tools": False, "deprecated": True}
+    name = SNAPSHOTS.get(name, name)
+    other = re.sub(r"-20\d\d-\d\d-\d\d$", "", name)
+    if name in MODELS or other in MODELS:
+        return MODELS.get(name) or MODELS[other]
+    for part, api in [
+        ("embedding", "embeddings"),
+        ("moderation", "moderation"),
+        ("realtime-trans", "realtime_translation"),
+        ("realtime", "realtime"),
+        ("live-transcribe", "realtime_transcription"),
+        ("gpt-live", "live"),
+        ("transcribe", "transcription"),
+        ("whisper", "transcription"),
+        ("tts", "speech_generation"),
+        ("image", "image_generation"),
+        ("dall-e", "image_generation"),
+        ("audio", "chat_completions"),
+        ("gpt-3.5", "chat_completions"),
+    ]:
+        if part in name.lower():
+            return {"api": api, "tools": api == "chat_completions"}
+    return {"api": "responses", "tools": True}
+
+
+def is_astra(name: str) -> bool:
+    return bool(re.fullmatch(r"gpt-6\.3-astra(?:-\d{4}-\d\d-\d\d)?", name))
+
+
+def efforts(model: str) -> tuple[str, ...]:
+    if is_astra(model) or model.startswith(("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol")):
+        return ("auto", "low", "medium", "high", "xhigh", "max")
+    if model.startswith(("gpt-6", "gpt-5.6")):
+        return ("auto", "none", "low", "medium", "high", "xhigh", "max")
+    if model.startswith(("gpt-5.4-pro", "gpt-5.5-pro", "gpt-5.2-pro")):
+        return ("auto", "medium", "high", "xhigh")
+    if model.startswith(("gpt-5.2-codex", "gpt-5.3-codex", "gpt-5.1-codex-max")):
+        return ("auto", "low", "medium", "high", "xhigh")
+    if model.startswith(("gpt-5.2", "gpt-5.3", "gpt-5.4", "gpt-5.5")):
+        return ("auto", "none", "low", "medium", "high", "xhigh")
+    if model.startswith("gpt-5.1"):
+        return ("auto", "none", "low", "medium", "high")
+    if model.startswith(("o1", "o3", "o4", "gpt-5-codex")):
+        return ("auto", "low", "medium", "high")
+    if model.startswith("gpt-5"):
+        return ("auto", "minimal", "low", "medium", "high")
+    if model in MODELS and not model_info(model).get("reasoning"):
+        return ("auto",)
+    return EFFORTS
+
+
+def validate_effort(model: str, effort: str):
+    if effort not in efforts(model):
+        raise Problem(f"Efforts proposés pour {model}  ·  {'  '.join(efforts(model))}")
+
+
+def model_cache(home: Path, key: str, organization: str, project: str) -> Path:
+    token = fingerprint(f"{key}\n{organization}\n{project}".encode())[:24]
+    return home / "models" / (token + ".json")
+
+
+def catalog(
+    client, home: Path, *, refresh: bool = True, all_models: bool = False, verify: bool = False
+) -> tuple[list[str], str]:
+    if all_models or not client.key:
+        return [*MODELS, *SNAPSHOTS], f"Référence OpenAI du {CATALOG['date']} · accès à confirmer"
+    path = model_cache(home, client.key, client.organization, client.project)
+    if refresh or not path.is_file():
+        try:
+            ids = client.models()
+            write_json(path, {"at": timestamp(), "ids": ids})
+            return ids, "OpenAI · catalogue de ta clé"
+        except Problem as ex:
+            if verify or getattr(ex, "status", 0) in (401, 403) or not path.is_file():
+                raise
+            notice = f"Actualisation impossible ({ex}) · "
+    else:
+        notice = ""
+    saved = load_json(path, {})
+    return saved.get("ids", []), notice + f"cache du {saved.get('at', '?')}"
+
+
+def sort_models(ids: list[str], current: str, recent: list[str]) -> list[str]:
+    pref = list(
+        dict.fromkeys(
+            [
+                current,
+                *recent,
+                ASTRA,
+                "gpt-6.2-sol",
+                "gpt-6.1-terra",
+                "gpt-6-luna",
+                "gpt-6.2-astra",
+                "gpt-6-astra",
+                "gpt-5.5",
+                "gpt-5.4-mini",
+                "gpt-5.3-codex",
+            ]
+        )
+    )
+
+    def weight(model):
+        info = model_info(model)
+        return (
+            pref.index(model) if model in pref else len(pref),
+            bool(info.get("deprecated")),
+            not info.get("tools"),
+            model in SNAPSHOTS,
+            model,
+        )
+
+    return sorted(set(ids), key=weight)

@@ -1,0 +1,338 @@
+"""Outils de l'agent. Le contrôle des droits est refait localement à chaque appel."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+
+from .common import Problem, clip, fingerprint, json_string, redact, safe_text
+from .workspace import Workspace, _raw, _text
+
+
+def spec(name: str, description: str, **args) -> dict:
+    props = {}
+    for key, value in args.items():
+        type_name, help_text = value.split(" ", 1)
+        props[key] = {"type": type_name, "description": help_text}
+    return {
+        "type": "function",
+        "name": name,
+        "description": description,
+        "strict": True,
+        "parameters": {
+            "type": "object",
+            "properties": props,
+            "required": list(props),
+            "additionalProperties": False,
+        },
+    }
+
+
+READ = [
+    spec(
+        "list_files",
+        "List project files recursively. Paths are relative to the project root.",
+        folder="string Directory, use . for root",
+        pattern="string Glob such as *.py, or * for all",
+    ),
+    spec(
+        "read_file",
+        "Read numbered UTF-8 lines. Do not copy the displayed line numbers into edits.",
+        path="string Relative file path",
+        start="integer First line, starting at 1",
+        count="integer Lines to read, 1 to 600",
+    ),
+    spec(
+        "search",
+        "Search for literal text, case insensitive, with path and line numbers.",
+        query="string Literal text",
+        pattern="string File glob or *",
+    ),
+    spec(
+        "read_saved_output",
+        "Read a page of a saved tool result without re-running it.",
+        ref="string Reference supplied with result",
+        offset="integer Character offset, starts at 0",
+    ),
+    spec("git_status", "List changes and branch in this project."),
+    spec(
+        "git_diff",
+        "Read a Git diff.",
+        target="string uncommitted, staged, head, branch NAME or a commit hash",
+    ),
+]
+WRITE = [
+    spec(
+        "write_file",
+        "Create a UTF-8 file or replace all of a previously read file. Prefer edit_file for changes.",
+        path="string Relative path",
+        content="string Full contents",
+    ),
+    spec(
+        "edit_file",
+        "Replace exact text in a previously read file. Include enough context to match once.",
+        path="string Relative path",
+        old_text="string Exact original fragment",
+        new_text="string Replacement",
+        replace_all="boolean Replace every match",
+    ),
+    spec(
+        "delete_file",
+        "Remove one previously read UTF-8 project file after explicit approval. It remains recoverable with undo.",
+        path="string Relative path",
+    ),
+    spec(
+        "move_file",
+        "Rename or move one previously read UTF-8 file inside the project, without overwriting an existing file.",
+        path="string Current relative path",
+        destination="string New relative path",
+    ),
+    spec(
+        "run_shell",
+        "Execute a PowerShell command in the project. May require approval. Prefer structured tools for file edits.",
+        command="string PowerShell command",
+        timeout="integer Seconds, 0 to use local default",
+    ),
+    spec(
+        "start_process",
+        "Run a PowerShell service or long check in background, in this terminal.",
+        command="string PowerShell command",
+        timeout="integer Lifetime in seconds, up to 86400",
+    ),
+    spec("process_output", "Read output of an asclii background process.", pid="integer Process id"),
+    spec("stop_process", "Stop one of your running background processes.", pid="integer Process id"),
+]
+MCP_TOOLS = [
+    spec("mcp_tools", "Show names, descriptions and schemas of connected MCP tools."),
+    spec(
+        "mcp_call",
+        "Call one connected MCP tool. Requires explicit approval.",
+        server="string Server name",
+        tool="string Exact tool name",
+        arguments="string JSON object encoded as a string",
+    ),
+]
+DELEGATE = spec(
+    "delegate",
+    "Ask one independent read-only agent for a second opinion. Costs additional API calls.",
+    agent="string One of review, explore, plan, ask",
+    task="string Standalone task including all relevant context",
+)
+PLAN = spec(
+    "update_plan",
+    "Show a brief plan or progress report to the user.",
+    progress="string Checklist of current and remaining actions, use one line per action",
+)
+
+
+class Denied(Problem):
+    pass
+
+
+class Toolbox:
+    def __init__(
+        self,
+        ws: Workspace,
+        ui,
+        config,
+        jobs,
+        servers,
+        permission,
+        *,
+        writable=True,
+        delegate=None,
+        secret="",
+    ):
+        self.ws = ws
+        self.ui = ui
+        self.config = config
+        self.jobs = jobs
+        self.servers = servers
+        self.permission = permission
+        self.writable = writable
+        self.delegate = delegate
+        self.secret = secret
+        self.denied = None
+        self.observed = {}
+        self.specs = [*READ, PLAN]
+        if self.can_write:
+            self.specs.extend(WRITE)
+            if servers:
+                self.specs.extend(MCP_TOOLS)
+            if delegate:
+                self.specs.append(DELEGATE)
+        self.index = {tool["name"]: tool for tool in self.specs}
+
+    @property
+    def can_write(self):
+        return self.writable and self.permission != "read"
+
+    def authorize(self, kind: str, description: str, preview: str = "", *, force=False):
+        if not self.can_write:
+            raise Denied("Session en lecture seule.")
+        if preview:
+            self.ui.patch(redact(clip(preview, 13000), self.secret))
+        automatic = (
+            self.permission == "full"
+            and kind in ("file", "shell")
+            or self.permission == "auto"
+            and kind == "file"
+        )
+        if force or automatic:
+            return
+        if not self.ui.confirm(redact(description, self.secret)):
+            raise Denied("Action refusée. Ne pas la contourner ni la reproposer à l’identique.")
+
+    def validate(self, name: str, args: dict):
+        if name not in self.index:
+            raise Problem("Outil absent ou non autorisé dans ce mode.")
+        schema = self.index[name]["parameters"]["properties"]
+        types = {"string": str, "integer": int, "boolean": bool}
+        if (
+            not isinstance(args, dict)
+            or args.keys() != schema.keys()
+            or any(type(args[k]) is not types[v["type"]] for k, v in schema.items())
+        ):
+            raise Problem(f"Arguments invalides pour {name}. Format attendu  {json_string(schema)}")
+        if self.secret and self.secret in json_string(args):
+            raise Problem("Tentative de réutilisation d’une clé bloquée.")
+
+    def invoke(self, name: str, args: dict, commit: Callable, *, force=False) -> str:
+        self.validate(name, args)
+        try:
+            result = self._invoke(name, args, commit, force)
+        except Denied:
+            self.denied = (name, args)
+            raise
+        return clip(redact(safe_text(result), self.secret), 180000)
+
+    def _invoke(self, name, a, commit, force):
+        ws = self.ws
+        if name == "list_files":
+            return "\n".join(ws.files(a["folder"], a["pattern"], 700)) or "Aucun fichier."
+        if name == "read_file":
+            path = ws.path(a["path"])
+            result = ws.read_lines(a["path"], a["start"], a["count"])
+            self.observed[path] = result.split("sha256 ", 1)[-1].partition("\n")[0]
+            return result
+        if name == "search":
+            return ws.search(a["query"], a["pattern"])
+        if name == "git_status":
+            return ws.git("status", "--short", "--branch", "--", ".")
+        if name == "git_diff":
+            return ws.diff(a["target"]) or "Aucune différence."
+        if name == "update_plan":
+            self.ui.info(clip(a["progress"], 1800))
+            return "Progression affichée."
+        if name in ("write_file", "edit_file", "delete_file", "move_file"):
+            path = ws.path(a["path"])
+            before = _raw(path)
+            if before is not None and self.observed.get(path) != fingerprint(_text(before).encode()):
+                raise Problem("Lis d’abord la version actuelle de ce fichier avec read_file.")
+            if name in ("delete_file", "move_file"):
+                if before is None:
+                    raise Problem("Fichier à déplacer ou retirer introuvable.")
+                change, diff = ws.preview(a["path"], None, before=before, check=True)
+                if name == "delete_file":
+                    self.authorize("remove", f"Supprimer {change['path']} du projet ?", diff, force=force)
+                    commit(change)
+                    self.observed.pop(path, None)
+                    return "Fichier retiré. Restauration possible avec /undo."
+                target = ws.path(a["destination"])
+                if target.exists():
+                    raise Problem("La destination existe déjà.")
+                new = {"path": ws.rel(target), "before": None, "after": change["before"]}
+                self.authorize("remove", f"Déplacer {change['path']} vers {new['path']} ?", force=force)
+                commit([new, change])
+                self.observed[target] = self.observed.pop(path)
+                return "Déplacement vérifié · " + new["path"]
+            if name == "write_file":
+                change, diff = ws.preview(a["path"], a["content"], before=before, check=True)
+            else:
+                change, diff = ws.edit(a["path"], a["old_text"], a["new_text"], a["replace_all"])
+            self.authorize("file", f"Écrire dans {change['path']} ?", diff, force=force)
+            commit(change)
+            self.observed[path] = fingerprint(ws.read(a["path"]).encode())
+            return f"Écriture vérifiée · {change['path']} · {path.stat().st_size} octets."
+        if name in ("run_shell", "start_process"):
+            bg = name == "start_process"
+            timeout = min(
+                max(1, a["timeout"] or (3600 if bg else self.config.shell_timeout)), 86400 if bg else 3600
+            )
+            self.authorize(
+                "shell",
+                f"Exécuter hors bac à sable avec tes droits Windows ({timeout} s) ?\n{a['command']}",
+                force=force,
+            )
+            self.ui.busy("PowerShell · Ctrl+C pour interrompre")
+            try:
+                return self.jobs.start(
+                    a["command"],
+                    ws.root,
+                    timeout,
+                    background=bg,
+                    preview=self.ui.preview if self.ui.interactive else None,
+                )
+            finally:
+                self.ui.stop_busy()
+        if name in ("process_output", "stop_process"):
+            proc = self.jobs.select(str(a["pid"]))[0]
+            if proc.cwd != ws.root:
+                raise Problem("Ce processus appartient à un autre projet.")
+            if name == "stop_process":
+                self.authorize("shell", f"Arrêter le processus {proc.pid} ?", force=force)
+                proc.stop()
+            return proc.report()
+        if name == "mcp_tools":
+            return json_string({n: list(s.tools.values()) for n, s in self.servers.items()})
+        if name == "mcp_call":
+            server = self.servers.get(a["server"])
+            if not server:
+                raise Problem("Serveur MCP non connecté.")
+            args = json.loads(a["arguments"])
+            self.authorize(
+                "mcp", f"Appeler {a['server']} / {a['tool']} ?\n" + json_string(args), force=force
+            )
+            return server.call(a["tool"], args)
+        if name == "delegate" and self.delegate:
+            if a["agent"] not in ("review", "explore", "plan", "ask"):
+                raise Problem("Choisis un agent de lecture.")
+            self.authorize(
+                "delegate",
+                f"Lancer un agent {a['agent']} avec facturation distincte ?\n{a['task']}",
+                force=force,
+            )
+            return self.delegate(a["agent"], a["task"])
+        raise Problem("Outil inconnu.")
+
+
+def action_label(name, args):
+    action = {
+        "list_files": "Fichiers",
+        "read_file": "Lecture",
+        "read_saved_output": "Extrait local",
+        "search": "Recherche",
+        "write_file": "Écriture",
+        "edit_file": "Édition",
+        "delete_file": "Suppression",
+        "move_file": "Déplacement",
+        "run_shell": "PowerShell",
+        "start_process": "Terminal",
+        "git_status": "Git · état",
+        "git_diff": "Git · diff",
+        "delegate": "Agent",
+        "update_plan": "Plan",
+        "process_output": "Sortie",
+        "stop_process": "Arrêt",
+        "mcp_tools": "Outils MCP",
+        "mcp_call": "MCP",
+    }.get(name, name)
+    detail = next(
+        (
+            str(args[k])
+            for k in ("path", "query", "agent", "command", "pid", "tool", "target", "pattern")
+            if k in args
+        ),
+        "",
+    )
+    return action + ("  " + clip(detail, 260) if detail else "")

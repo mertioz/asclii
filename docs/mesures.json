@@ -1,0 +1,299 @@
+[
+  {
+    "fixture": "17dccc8bddb8824caa8d09b21653fdc4f758894aa14b22a3ae8548345b9b083d",
+    "version": "1.1.0",
+    "profile": "balanced",
+    "encoding": "o200k_base",
+    "results": [
+      {
+        "case": "salutation",
+        "requests": 1,
+        "utf8": 6176,
+        "proxy_tokens": 1324,
+        "peak_tokens": 1324,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "code",
+        "requests": 1,
+        "utf8": 6196,
+        "proxy_tokens": 1330,
+        "peak_tokens": 1330,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "histoire",
+        "requests": 1,
+        "utf8": 123595,
+        "proxy_tokens": 24731,
+        "peak_tokens": 24731,
+        "preserved": {
+          "initial_request": false,
+          "recent_turn": true,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "outils",
+        "requests": 13,
+        "utf8": 558571,
+        "proxy_tokens": 200216,
+        "peak_tokens": 28289,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": true,
+          "source_marker": true
+        }
+      },
+      {
+        "case": "suite",
+        "requests": 13,
+        "utf8": 2084550,
+        "proxy_tokens": 504416,
+        "peak_tokens": 51689,
+        "preserved": {
+          "initial_request": false,
+          "recent_turn": true,
+          "test_failure": true,
+          "source_marker": true
+        }
+      },
+      {
+        "case": "bloque",
+        "requests": 50,
+        "utf8": 554535,
+        "proxy_tokens": 128825,
+        "peak_tokens": 3826,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "sources",
+        "requests": 12,
+        "utf8": 297024,
+        "proxy_tokens": 82903,
+        "peak_tokens": 13520,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": true
+        }
+      }
+    ]
+  },
+  {
+    "fixture": "17dccc8bddb8824caa8d09b21653fdc4f758894aa14b22a3ae8548345b9b083d",
+    "version": "1.2.0",
+    "profile": "balanced",
+    "encoding": "o200k_base",
+    "results": [
+      {
+        "case": "salutation",
+        "requests": 1,
+        "utf8": 280,
+        "proxy_tokens": 75,
+        "peak_tokens": 75,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "code",
+        "requests": 1,
+        "utf8": 5482,
+        "proxy_tokens": 1207,
+        "peak_tokens": 1207,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "histoire",
+        "requests": 1,
+        "utf8": 35673,
+        "proxy_tokens": 7471,
+        "peak_tokens": 7471,
+        "preserved": {
+          "initial_request": true,
+          "recent_turn": true,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "outils",
+        "requests": 13,
+        "utf8": 174762,
+        "proxy_tokens": 57889,
+        "peak_tokens": 6414,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": true,
+          "source_marker": true
+        }
+      },
+      {
+        "case": "suite",
+        "requests": 13,
+        "utf8": 589917,
+        "proxy_tokens": 143974,
+        "peak_tokens": 13036,
+        "preserved": {
+          "initial_request": true,
+          "recent_turn": true,
+          "test_failure": true,
+          "source_marker": true
+        }
+      },
+      {
+        "case": "bloque",
+        "requests": 3,
+        "utf8": 17007,
+        "proxy_tokens": 3765,
+        "peak_tokens": 1306,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "sources",
+        "requests": 12,
+        "utf8": 254884,
+        "proxy_tokens": 64536,
+        "peak_tokens": 10335,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": true
+        }
+      }
+    ]
+  },
+  {
+    "fixture": "17dccc8bddb8824caa8d09b21653fdc4f758894aa14b22a3ae8548345b9b083d",
+    "version": "1.2.0",
+    "profile": "eco",
+    "encoding": "o200k_base",
+    "results": [
+      {
+        "case": "salutation",
+        "requests": 1,
+        "utf8": 305,
+        "proxy_tokens": 81,
+        "peak_tokens": 81,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "code",
+        "requests": 1,
+        "utf8": 5563,
+        "proxy_tokens": 1229,
+        "peak_tokens": 1229,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "histoire",
+        "requests": 1,
+        "utf8": 19578,
+        "proxy_tokens": 4170,
+        "peak_tokens": 4170,
+        "preserved": {
+          "initial_request": true,
+          "recent_turn": true,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "outils",
+        "requests": 13,
+        "utf8": 175815,
+        "proxy_tokens": 58175,
+        "peak_tokens": 6436,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": true,
+          "source_marker": true
+        }
+      },
+      {
+        "case": "suite",
+        "requests": 13,
+        "utf8": 371374,
+        "proxy_tokens": 99345,
+        "peak_tokens": 9603,
+        "preserved": {
+          "initial_request": true,
+          "recent_turn": true,
+          "test_failure": true,
+          "source_marker": true
+        }
+      },
+      {
+        "case": "bloque",
+        "requests": 3,
+        "utf8": 17250,
+        "proxy_tokens": 3831,
+        "peak_tokens": 1328,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": null
+        }
+      },
+      {
+        "case": "sources",
+        "requests": 12,
+        "utf8": 255856,
+        "proxy_tokens": 64800,
+        "peak_tokens": 10357,
+        "preserved": {
+          "initial_request": null,
+          "recent_turn": null,
+          "test_failure": null,
+          "source_marker": true
+        }
+      }
+    ]
+  }
+]
