@@ -1,25 +1,22 @@
 # ASCLII
 
-ASCLII est un terminal en français pour faire travailler des agents OpenAI sur un projet Windows. Il propose des sessions persistantes, la revue de code, des outils Git et PowerShell et un suivi local de la consommation.
+Des agents de code OpenAI et DeepSeek dans PowerShell. Lis un projet, fais proposer une modification, contrôle le diff et suis la consommation depuis une même conversation. L’interface et le guide sont en français.
 
-**Windows x64** · **Python 3.12** · [Licence Apache 2.0](LICENSE)
+**[Installer ASCLII pour Windows x64](https://github.com/mertioz/asclii/releases/latest/download/asclii-setup-x64.exe)** · [ZIP portable](https://github.com/mertioz/asclii/releases/latest/download/asclii-windows-x64.zip) · [Versions et empreintes SHA-256](https://github.com/mertioz/asclii/releases/latest) · [Apache 2.0](LICENSE)
 
 ![Accueil animé sur fond noir carmin dans PowerShell](docs/apercu.png)
 
-[Référence des 116 commandes et 136 alias](docs/commandes.md) · [Extensions locales](docs/extensions.md) · [Installation et tests](docs/developpement.md)
+[118 commandes et 140 alias](docs/commandes.md) · [Extensions locales](docs/extensions.md) · [Sources, compilation et tests](docs/developpement.md)
 
-## Installation depuis GitHub
+## Installation sous Windows
 
-Prévois Git, Python 3.12 x64 et PowerShell. Dans le dossier où tu souhaites installer ASCLII, lance les commandes suivantes.
+1. Télécharge [l’installateur x64](https://github.com/mertioz/asclii/releases/latest/download/asclii-setup-x64.exe) et ouvre-le. L’installation se fait pour ton compte, sans droits administrateur. Python est inclus. Git est facultatif pour les commandes qui ne manipulent pas de dépôt.
+2. Ouvre **une nouvelle fenêtre PowerShell** dans ton projet et tape `asclii`. Si Windows Terminal était déjà ouvert, ferme-le complètement puis rouvre-le pour récupérer le nouveau PATH.
+3. Pour découvrir le terminal sans clé, essaie `/demo` puis `/veille`. Appuie sur Échap pour revenir.
 
-```powershell
-git clone https://github.com/mertioz/asclii.git
-Set-Location asclii
-.\install.ps1
-.\asclii.cmd demo
-```
+L’exécutable n’a pas de signature Authenticode. Les empreintes de contrôle sont dans [SHA256SUMS.txt](https://github.com/mertioz/asclii/releases/latest/download/SHA256SUMS.txt). La version portable se lance avec `.\asclii.exe` après extraction complète. Garde son sous-dossier `_internal`.
 
-La démonstration tourne sans clé API. Échap permet de la quitter. Le script crée un environnement Python isolé dans `.venv` et installe le lanceur dans un dossier utilisateur déjà présent dans le PATH, quand il en trouve un. La commande `.\asclii.cmd` reste disponible dans le dossier du dépôt.
+Si tu as déjà cloné le dépôt, `.\install.ps1` télécharge et vérifie le dernier installateur stable. Pour travailler directement sur les sources, lance `.\install.ps1 -LocalOnly` avec Python 3.12 ou plus récent, puis `.\asclii.cmd`.
 
 ## Premier essai
 
@@ -29,12 +26,27 @@ Ouvre PowerShell **dans le projet que tu veux analyser ou modifier**, puis lance
 asclii
 ```
 
-1. Tape `/connect` puis Entrée. Colle ta [clé API OpenAI](https://platform.openai.com/api-keys) **dans le champ masqué**, puis valide. La vérification demande la liste des modèles. Elle ne lance aucune génération.
-2. Tape `/models`, filtre avec quelques lettres, utilise les flèches et confirme avec Entrée. `Échap` ferme le menu. `gpt-6.3-astra` est présélectionné sur une installation neuve.
-3. Commence en lecture seule avec `/plan Explique le projet et indique comment lancer ses tests.` Cette demande utilise l’API et peut être facturée.
+1. Tape `/connect openai` ou `/connect deepseek` puis Entrée. Colle ta [clé OpenAI](https://platform.openai.com/api-keys) ou ta [clé DeepSeek](https://platform.deepseek.com/api_keys) **dans le champ masqué**. Cette étape vérifie la liste des modèles sans lancer de génération.
+2. Tape `/models`, filtre avec quelques lettres et valide avec Entrée. Sur une installation neuve, les choix initiaux sont `gpt-6.3-astra` pour OpenAI et `deepseek-flash` pour DeepSeek.
+3. Commence en lecture seule avec `/plan Explique le projet et indique comment lancer ses tests.` Cette demande utilise l’API du fournisseur choisi et peut être facturée.
 4. Passe à `/code` pour autoriser l’agent à proposer des modifications. Lis le diff ou la commande avant de répondre `o`. Une simple pression sur Entrée refuse l’action.
 
-Si le lanceur global est indisponible, exécute `.\asclii.cmd -C "C:\Projets\Mon app"` depuis le dépôt en adaptant le chemin. Avec une version portable extraite, utilise `.\asclii.exe`. Tu peux aussi changer de dossier avec `/cd` dans ASCLII.
+Le raccourci du menu Démarrer ouvre ASCLII dans Documents. Utilise `/cd "C:\Projets\Mon app"` en adaptant le chemin, ou lance `asclii -C "C:\Projets\Mon app"` depuis PowerShell.
+
+### Mises à jour automatiques
+
+La version installée vérifie [les publications stables de mertioz/asclii](https://github.com/mertioz/asclii/releases) à l’ouverture du terminal interactif et toutes les six heures. Un contrôle récent est partagé entre les fenêtres. La vérification se fait en arrière-plan, sans clé API ni contenu du projet.
+
+ASCLII compare les numéros de version, télécharge uniquement l’installateur x64 d’une version plus récente et vérifie sa taille et son empreinte SHA-256 fournie par GitHub. La nouvelle copie doit réussir son test de démarrage avant de devenir active. Les terminaux déjà ouverts gardent leur version. Relance `asclii` pour utiliser la nouvelle.
+
+| Commande | Effet |
+| --- | --- |
+| `/update status` | Afficher la version actuelle, celle du prochain lancement et le dernier contrôle. |
+| `/update check` | Vérifier la disponibilité d’une version sans l’installer. |
+| `/update` ou `asclii update` | Vérifier et installer immédiatement la dernière version stable. |
+| `/update off` et `/update on` | Désactiver ou réactiver les vérifications automatiques. |
+
+`$env:ASCLII_NO_UPDATE = '1'` coupe les contrôles automatiques pour ce PowerShell. Ils restent inactifs dans les scripts non interactifs, les sources et l’archive portable. Dans ces deux dernières éditions, `/update` donne le lien de téléchargement quand une nouvelle version existe. Le dépôt de travail et les fichiers locaux restent intacts.
 
 ### Raccourcis
 
@@ -97,6 +109,12 @@ Si la tâche peut attendre, `/background 2h Relis les dernières modifications` 
 
 Le thème initial **Carmin** associe un rouge foncé `#95152E` et un reflet `#E34354` sur un fond presque noir. La petite indication en haut à gauche correspond au dossier actif. Lance `asclii demo` dans PowerShell ou `/demo` dans ASCLII pour voir les animations en boucle, même sans clé ni connexion. Appuie sur Échap pour quitter l’aperçu.
 
+### Veille animée
+
+Après une réponse ou une commande, le lys continue de bouger à côté du texte. Dans une fenêtre étroite, il passe sous le fil. Après **dix minutes** sans interaction dans le champ de saisie, toute l’interface s’efface. Le bouton s’ouvre, les pétales deviennent un papillon, puis Saturne, puis un nœud tournant. Le nœud redonne naissance au bouton. La boucle dure 42 secondes à vitesse normale.
+
+Tape `/veille` ou lance `asclii veille` pour voir la boucle immédiatement. Clique dans le terminal ou appuie sur une touche pour retrouver la conversation, le brouillon et le lys. La première lettre tapée est insérée dans le brouillon. Une pression sur Entrée pendant la veille réveille le terminal sans envoyer le texte. La veille attend la fin des réponses, des outils, des validations et des tâches de fond suivies par la session. Aucun appel de modèle ne sert à l’animation.
+
 ### Choisir une palette avec /themes
 
 Le sélecteur propose **96 palettes**, dont 48 nuances et 48 duos. Utilise les flèches pour voir le résultat sur le lys et sur tout le terminal. Tape quelques lettres pour filtrer, par exemple `duo` ou `velours`. Appuie sur Entrée pour appliquer, ou sur Échap pour revenir aux couleurs précédentes.
@@ -136,7 +154,35 @@ Si ta police ne rend pas les motifs en points, essaie `/tui ascii`. `/tui rich` 
 
 ## Choisir un modèle
 
-OpenAI est le premier et seul fournisseur intégré. Le catalogue est mis en cache localement 15 minutes par clé, organisation et projet. En l’absence de cache récent, `/models` consulte [GET /v1/models](https://developers.openai.com/api/reference/resources/models/methods/list) et garde chaque identifiant renvoyé pour ta clé et ton projet. Les identifiants personnalisés et les nouveaux modèles peuvent être saisis directement. L’accès peut varier selon le compte, le projet et l’API utilisée.
+OpenAI est proposé au premier démarrage. `/provider` ouvre la liste des fournisseurs. `/provider deepseek` et `/provider openai` changent directement de fournisseur. Un changement de fournisseur ouvre **un nouveau fil**, sans transférer l’ancien historique ni les pièces jointes. `/sessions` et `/resume` restaurent le fil avec le bon fournisseur. Les consignes `AGENTS.md` et les notes `/memory` du projet restent communes aux fournisseurs.
+
+Chaque fournisseur utilise sa propre clé. Le catalogue est mis en cache 15 minutes par fournisseur et clé, avec séparation des projets et organisations OpenAI. `/models refresh` force le rafraîchissement. `/models all` affiche le catalogue hors ligne du fournisseur actif.
+
+### DeepSeek
+
+| Identifiant | Version de référence au 15 décembre 2026 | Entrées |
+| --- | --- | --- |
+| `deepseek-flash` ou `flash` | [V4.1 Flash du 14 décembre](https://api-docs.deepseek.com/news/news261214/) | Texte et images |
+| `deepseek-v4-pro` ou `deepseek-pro` | V4 Pro du 13 août | Texte |
+
+Les identifiants officiels suivent les mises à jour du service. [Le catalogue de l’API](https://api-docs.deepseek.com/api/list-models/) détermine les modèles accessibles à ta clé. Les deux modèles acceptent les outils de l’agent, les réponses en flux, la recherche `/web`, le mode Éco et les seuils `/budget`.
+
+```text
+/connect deepseek
+/model deepseek-flash
+/effort low
+/model deepseek-v4-pro high
+/usage last
+/provider openai
+```
+
+L’effort accepte `auto`, `none`, `low`, `high` et `max`. Avec DeepSeek, `/thinking off` désactive le raisonnement et `/thinking on` rétablit le choix automatique. ASCLII affiche la réponse finale et les actions, en gardant les éléments de raisonnement nécessaires aux échanges avec les outils dans le journal du tour en cours. Les pièces jointes PDF et audio ne sont pas envoyées à DeepSeek par ce CLI.
+
+[L’API Responses de DeepSeek](https://api-docs.deepseek.com/guides/responses_api/) fonctionne sans état distant. ASCLII réunit le contexte localement et regroupe les anciens appels d’outils avec leurs résultats quand le tour s’allonge. Persistent natif, Fast, les fenêtres différées, les médias spécialisés et les tâches distantes restent propres à OpenAI. `/usage` applique les [tarifs DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/) aux tokens d’entrée, de cache et de sortie selon les créneaux UTC. Les exceptions pour jours fériés chinois ne sont pas déduites. Le relevé du fournisseur fait foi.
+
+### OpenAI
+
+`/models` consulte [GET /v1/models](https://developers.openai.com/api/reference/resources/models/methods/list) et garde chaque identifiant renvoyé pour ta clé et ton projet. Les identifiants personnalisés et les nouveaux modèles peuvent être saisis directement.
 
 ```text
 /model gpt-6.3-astra
@@ -183,7 +229,7 @@ Les tours ordinaires utilisent `store: false` sur Responses. Persistent et `/rem
 | `/btw Pourquoi ce choix ?` | Poser une question à part sur le contexte actuel. |
 | `/subagents` | Rouvrir une discussion liée. |
 
-`/agents` ouvre le sélecteur. Les agents lancés en parallèle sont isolés en lecture seule, jusqu’à cinq à la fois. Chaque agent consomme sa propre part de tokens. `/usage` présente le total local et les sous-totaux connus. [La consommation du projet OpenAI](https://platform.openai.com/usage) reste la référence pour la facturation. Désactive Persistent avant de lancer ces analyses parallèles.
+`/agents` ouvre le sélecteur. Les agents lancés en parallèle sont isolés en lecture seule, jusqu’à cinq à la fois. Chaque agent consomme sa propre part de tokens. `/usage` présente le total local et les sous-totaux connus. Le tableau de bord du fournisseur reste la référence pour la facturation. Désactive Persistent avant de lancer ces analyses parallèles.
 
 ## Travailler sans perdre les changements
 
@@ -219,7 +265,7 @@ Le déplacement et la suppression structurés exigent toujours une confirmation.
 
 Les outils de fichiers vérifient les limites du projet, les chemins sensibles et les liens. Les recherches excluent également de nombreux dossiers générés et utilisent les fichiers `.gitignore`. **PowerShell s’exécute avec tes droits Windows et peut agir hors du dossier.** `/sandbox` et `/setup-default-sandbox` restreignent les outils de l’agent à la lecture structurée. Ils ne créent aucune machine virtuelle. Ne donne l’accès complet qu’à un projet et à des commandes de confiance.
 
-- `/connect session` garde la clé en mémoire pour le processus courant. `/connect` utilise la protection DPAPI de ton compte Windows. `OPENAI_API_KEY` est également pris en charge et a priorité au prochain lancement. `/logout` supprime la clé du coffre local et laisse intacte la variable de ton PowerShell parent.
+- `/connect session` ou `/connect deepseek session` garde la clé dans le processus courant. `/connect` utilise la protection DPAPI de ton compte Windows. `OPENAI_API_KEY` et `DEEPSEEK_API_KEY` ont priorité au prochain lancement pour leurs fournisseurs respectifs. `/logout` oublie la clé locale du fournisseur actif, `/logout deepseek` celle de DeepSeek. Les variables de ton PowerShell parent restent intactes.
 - Les données sont dans `%LOCALAPPDATA%\asclii`, ou dans `ASCLII_HOME` si tu le définis. Les corps de conversation et le journal sont chiffrés sous Windows. Les chemins de projet et métadonnées d’index, les réglages, modèles en cache, notes de mémoire et préréglages sont lisibles sur disque. Ne mets aucun secret dans les notes, hooks et modèles de texte.
 - Les demandes, l’historique utile, les consignes, les pièces jointes et les résultats des outils utilisés sont transmis au fournisseur pour traiter le tour. Les filtres de secrets restent partiels. Vérifie les fichiers que tu joins. `/privacy` masque à l’affichage certains identifiants, e-mails, IP et chemins de profil Windows.
 - Les fichiers de `/export` et la copie HTML de `/share` sont en clair. `/unshare` retire la copie locale intacte. `/feedback` écrit un diagnostic local. Aucun de ces raccourcis ne publie la discussion.
@@ -228,7 +274,12 @@ Les outils de fichiers vérifient les limites du projet, les chemins sensibles e
 
 ```powershell
 asclii doctor
-asclii doctor --online
+asclii update status
+asclii login deepseek
+asclii -p deepseek models
+asclii exec -m deepseek-flash --read-only "Comment lancer les tests ?"
+asclii exec -p deepseek -m deepseek-v4-pro --effort high "Vérifie le dernier diff."
+asclii -p openai doctor --online
 asclii models
 asclii context "Analyse les changements"
 asclii exec --eco --budget-usd 0.50 --max-steps 25 "Ajoute un test de non-régression."
@@ -246,7 +297,7 @@ asclii exec resume --last
 
 ## Médias et données
 
-Ces commandes envoient une requête supplémentaire. Les fichiers créés ont un nom unique. En lecture seule, ils vont dans le sous-dossier `exports` des données utilisateur.
+Sélectionne OpenAI avec `/provider openai` pour les fonctions spécialisées suivantes. Ces commandes envoient une requête supplémentaire. Les fichiers créés ont un nom unique. En lecture seule, ils vont dans le sous-dossier `exports` des données utilisateur.
 
 ```text
 /image Une icône abstraite en forme de feuille, en deux couleurs
@@ -261,14 +312,14 @@ Ces commandes envoient une requête supplémentaire. Les fichiers créés ont un
 
 ## Différences avec Codex et Kilo
 
-Les noms et alias permettent de retrouver les habitudes de terminal. ASCLII s’authentifie auprès de l’API OpenAI avec ta clé. Les services de compte de Codex et Kilo restent séparés.
+Les noms et alias permettent de retrouver les habitudes de terminal. ASCLII s’authentifie auprès d’OpenAI ou de DeepSeek avec ta clé. Les services de compte de Codex et Kilo restent séparés.
 
 | Commandes | Comportement d’ASCLII |
 | --- | --- |
 | `/app`, `/share`, `/unshare` | Lecture et partage manuel d’une copie HTML locale. |
 | `/apps`, `/plugins`, `/mcp` | Serveurs MCP configurés par toi et extensions Markdown locales. |
 | `/remote`, `/daemon` | Suivi d’une réponse OpenAI en arrière-plan et gestion des processus de cette instance. |
-| `/teams`, `/profile`, `/usage` | En-têtes et compteurs OpenAI. |
+| `/teams`, `/profile`, `/usage` | Organisation et projet OpenAI, connexion et compteurs du fournisseur actif. |
 | `/ide`, `/editor` | Fichier joint ou sélection collée dans l’éditeur externe. |
 | `/resume-codex`, `/resume-claude`, `/import` | Import des messages lisibles et compatibles. Les authentifications et les historiques d’outils ne sont pas importés. |
 | `/daybreak` | Réglage Blue pour les projets OpenAI approuvés. Cette commande n’accorde aucun accès. |

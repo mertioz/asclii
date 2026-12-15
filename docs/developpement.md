@@ -1,10 +1,12 @@
 # Installation, maintenance et tests
 
-## Lanceur PowerShell
+## Installation Windows et mises à jour
 
-La commande `asclii` utilise l’environnement Python isolé du dossier source. Pour trouver le lanceur de ton compte, utilise `Get-Command asclii`. Il pointe vers la copie locale du projet. Les changements apportés à `src/asclii` sont chargés au prochain lancement.
+L’[installateur Windows x64](https://github.com/mertioz/asclii/releases/latest/download/asclii-setup-x64.exe) contient Python et les dépendances. Il installe le lanceur dans `%LOCALAPPDATA%\Programs\ASCLII\bin`, ajoute ce dossier au PATH de ton compte et crée des raccourcis dans le menu Démarrer. Relance PowerShell après l’installation. `Get-Command asclii -All` affiche les éventuels autres lanceurs. Si tu utilisais l’ancien lanceur de développement du dossier source, `.\uninstall.ps1` retire uniquement le lanceur reconnu par son chemin et son empreinte.
 
-Pour déplacer le projet, lance `.\uninstall.ps1` dans le dossier actuel, copie les sources sans `.venv` puis lance `.\install.ps1` dans le nouveau dossier. Le programme de désinstallation vérifie le chemin et l’empreinte du lanceur avant de le retirer. Il conserve les sources, l’environnement, les conversations et les identifiants. Utilise `/logout` d’abord si tu veux aussi retirer la clé enregistrée.
+Pour installer depuis un clone, utilise `.\install.ps1` sans argument. Le script vérifie la publication stable sur GitHub puis contrôle la taille et l’empreinte SHA-256 du programme avant l’installation. La commande `asclii update status` affiche la version en cours et celle prévue au redémarrage du CLI.
+
+Le lanceur transmet les arguments, le dossier courant, l’entrée et la sortie à la version indiquée dans `current.txt`. Les mises à jour isolent chaque version dans `versions\X.Y.Z`. L’exécutable doit réussir `--verify-install` avant la bascule. Les anciennes copies restent disponibles aux terminaux encore ouverts. Pour désinstaller l’édition standard, utilise **Paramètres Windows → Applications → Applications installées → ASCLII**. Les données utilisateur sont conservées dans un dossier distinct. Pour retirer les clés locales, utilise `/logout openai` et `/logout deepseek` au préalable.
 
 ## Installer une copie depuis les sources
 
@@ -16,7 +18,7 @@ Sur un clone du dépôt, l’installation télécharge les versions de `requirem
 .\asclii.cmd doctor
 ```
 
-Omettre `-LocalOnly` permet d’installer la commande dans un répertoire utilisateur déjà présent dans le PATH. Si aucun répertoire compatible n’est disponible, le lanceur local reste utilisable. Le script ne modifie ni le registre du PATH ni le profil PowerShell. Le fichier d’une autre installation est préservé.
+`-LocalOnly` et `-Dev` utilisent un environnement `.venv` indépendant du programme installé. `-FromSource` conserve la possibilité de placer un lanceur de développement dans un dossier utilisateur déjà dans le PATH. Les éditions sources et portables consultent les mises à jour uniquement sur demande. Elles ne remplacent jamais le dépôt.
 
 L’archive portable s’exécute après extraction complète. Garde le dossier `_internal` à côté de `asclii.exe`. Aucun Python externe n’est nécessaire pour le CLI portable. Les outils de ton projet, par exemple Git, Python, npm ou GitHub CLI, doivent être installés si tu souhaites les appeler.
 
@@ -43,6 +45,22 @@ L’option `-Dev` ajoute les outils de test et peut nécessiter un accès à l�
 
 La commande `.\build.ps1 -SingleFile` accepte également une sortie en fichier unique. Le script prend les paramètres `-Python`, `-Destination` et `-Work`. Utilise une destination vide. La distribution locale n’est pas signée numériquement.
 
+## Construire une publication GitHub
+
+Prévois Inno Setup 6 avec la langue française et le compilateur C# du .NET Framework fourni par Windows. Mets à jour la version dans `pyproject.toml`, `src/asclii/__init__.py`, `packaging/windows-version.txt` et `packaging/manual.html`. Régénère les guides puis compile la distribution en dossier. La commande `.\release.ps1` utilise le même environnement que `.\build.ps1` et produit les trois fichiers de publication dans `dist`.
+
+```powershell
+.\.venv\Scripts\python.exe .\packaging\guide.py
+.\.venv\Scripts\python.exe .\packaging\manual.py
+.\.venv\Scripts\python.exe -m pytest
+.\build.ps1
+.\release.ps1
+```
+
+Publie sous une étiquette stable `vX.Y.Z` sur `mertioz/asclii` avec `asclii-setup-x64.exe`, `asclii-windows-x64.zip` et `SHA256SUMS.txt`. L’installateur est le seul fichier installé par la mise à jour automatique. Les commits sur `main`, les brouillons et les préversions ne déclenchent pas d’installation. La vérification s’appuie sur les [métadonnées de GitHub](https://docs.github.com/en/rest/releases/assets) et suppose que le dépôt de publication est fiable.
+
+Pour un essai isolé de l’installateur, utilise `/ASCLIIISOLATED=1` avec `/DIR="chemin absolu vers un dossier de test neuf"`. Cette option évite les raccourcis, la modification du PATH et l’inscription aux applications installées. Définis `ASCLII_HOME` sur un dossier de test et `ASCLII_NO_UPDATE` à `1` pour des essais hors ligne.
+
 ## Architecture
 
 | Fichier ou dossier | Responsabilité |
@@ -50,12 +68,13 @@ La commande `.\build.ps1 -SingleFile` accepte également une sortie en fichier u
 | `main.py`, `application.py` | Arguments PowerShell, orchestration et sessions d’agents. |
 | `screen.py`, `editor.py`, `ui.py` | Console, saisie, raccourcis et événements JSON. |
 | `palette.py`, `picker.py`, `views.py` | Palettes, choix des couleurs, menus et mise en page en cellules. |
-| `motion.py`, `lys.art` | Animations paramétriques et cache des trames du lys. |
+| `motion.py`, `lys.art`, `idle.py`, `garden.py` | Animations paramétriques, cache du lys, délai de veille et métamorphoses. |
 | `commands/` | Registre des commandes et alias, commun à l’aide, aux menus et au guide. |
-| `provider.py`, `models.py`, `catalog.json` | HTTP OpenAI, streaming, modèles et requêtes asynchrones. |
+| `provider.py`, `models.py`, `catalog.json` | HTTP OpenAI et DeepSeek, streaming, modèles et requêtes asynchrones. |
 | `engine.py` | Tours d’agent, conservation des appels d’outils et reprise. |
 | `efficiency.py`, `results.py` | Historique local, réduction des résultats, récupération à la demande et détection de répétitions. |
-| `meter.py` | Compteurs OpenAI, estimation des coûts et seuils de pause. |
+| `meter.py` | Compteurs OpenAI et DeepSeek, estimation des coûts et seuils de pause. |
+| `updates.py`, `packaging/windows.iss`, `packaging/Launcher.cs` | Publication stable, installation par utilisateur et sélection de version. |
 | `workspace.py`, `tools.py`, `processes.py` | Accès aux fichiers, Git, permissions et commandes PowerShell. |
 | `state.py` | Sessions SQLite versionnées, préférences et chiffrement Windows DPAPI. |
 | `extensions.py`, `context.py`, `media.py` | MCP, import, pièces jointes et API spécialisées. |
