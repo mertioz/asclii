@@ -6,7 +6,7 @@ Des agents de code OpenAI et DeepSeek dans le terminal, sous Linux et Windows. D
 
 ![Accueil animé sur fond noir carmin dans PowerShell](docs/apercu.png)
 
-[118 commandes et 140 alias](docs/commandes.md) · [Extensions locales](docs/extensions.md) · [Sources, compilation et tests](docs/developpement.md)
+[111 commandes et 11 alias](docs/commandes.md) · [Changements de commandes](docs/migration-commandes.md) · [Extensions locales](docs/extensions.md) · [Sources, compilation et tests](docs/developpement.md)
 
 ## Contrôler ASCLII depuis Android
 
@@ -25,7 +25,7 @@ Avec Python 3.12 ou plus récent, le module `venv` avec pip, Git et une session 
 3. Vérifie la connexion avec `/doctor online` et ouvre `/models`. Sélectionne Flash avec `/model vercel/deepseek-v4.1-flash`. Le modèle Pro exige une clé qui l’autorise.
 4. Essaie `/quick Réponds simplement OK`. Cette demande utilise tes crédits. Les droits et le coût exact dépendent du compte et du modèle dans AI Gateway.
 
-Sur Linux, la clé Vercel est conservée dans le trousseau du bureau si `/usr/bin/secret-tool` et Secret Service sont disponibles. Pour une clé temporaire, utilise `/connect vercel session` dans le terminal interactif. La variable `AI_GATEWAY_API_KEY` est prioritaire au prochain lancement. `/logout vercel` supprime la clé locale. Les clés des accès directs OpenAI et DeepSeek restent temporaires sur Linux, sauf si tu définis les variables correspondantes.
+Sur Linux, la clé Vercel est conservée dans le trousseau du bureau si `/usr/bin/secret-tool` et Secret Service sont disponibles. Pour une clé temporaire, utilise `/connect vercel session` dans le terminal interactif. La variable `AI_GATEWAY_API_KEY` est prioritaire au prochain lancement. `/logout vercel` supprime la clé locale. Les accès directs OpenAI et DeepSeek utilisent également le trousseau Linux lorsqu’il est disponible.
 
 Les conversations Linux sont conservées sans chiffrement applicatif dans `~/.local/share/asclii` par défaut. Les outils de commande utilisent PowerShell si `pwsh` est installé, sinon Bash ou `/bin/sh`. Ils s’exécutent avec les droits de ton compte.
 
@@ -182,7 +182,7 @@ Pour créer ton duo, appuie sur **Tab**, sélectionne la couleur principale puis
 
 ### Donner un objet à chaque phase
 
-Le lys de l’accueil oscille sur une boucle continue de dix secondes. Les objets de réflexion changent automatiquement entre Saturne, le nœud, le papillon et l’atome. Dès les premiers mots, place à l’onde, à la double hélice ou au ruban. Le mouvement continue pendant les silences du flux et réagit aux nouveaux fragments. Un cristal tourne lors de l’exécution des outils. Le réglage `/thinking` de l’API est indépendant de l’animation.
+Le lys de l’accueil oscille sur une boucle continue de dix secondes. Les objets de réflexion changent automatiquement entre Saturne, le nœud, le papillon et l’atome. Dès les premiers mots, place à l’onde, à la double hélice ou au ruban. Le mouvement continue pendant les silences du flux et réagit aux nouveaux fragments. Un cristal tourne lors de l’exécution des outils. Le réglage `/effort` de l’API est indépendant de l’animation.
 
 Tape `/animations` pour accéder à la galerie des **neuf objets**. Tab change de phase, les flèches montrent un aperçu et Entrée valide le choix. Même un objet choisi individuellement continue de bouger. Les vitesses possibles sont `calme`, `normal` et `rapide`.
 
@@ -197,6 +197,37 @@ Tape `/animations` pour accéder à la galerie des **neuf objets**. Tab change d
 ```
 
 Si ta police ne rend pas les motifs en points, essaie `/tui ascii`. `/tui rich` restaure les motifs détaillés. `/tui plain` et les sorties destinées aux scripts restent sobres, sans animation. Les couleurs du profil Windows restent inchangées hors de l’application. `/pet` ajoute éventuellement une petite mascotte dans l’en-tête. `/keymap` affiche les raccourcis modifiables.
+
+## Priorité des clés API
+
+Chaque fournisseur dispose de sa propre liste ordonnée. Depuis le PC ou le téléphone, lance `/keys` pour ouvrir le menu du fournisseur actif. Les numéros commencent à 1. Indique le fournisseur juste après la commande pour gérer une autre liste, par exemple `/keys openai list`. Il n’y a pas de plafond numérique imposé par le CLI. La taille du coffre peut dépendre du système.
+
+| Commande | Effet |
+| --- | --- |
+| `/keys vercel add` | Valider une nouvelle clé via le catalogue et l’ajouter en dernière position. Coller la clé dans le champ masqué uniquement. |
+| `/keys add session` | Ajouter une clé temporaire pour le processus courant. |
+| `/keys list` | Voir les positions, les identifiants locaux et le mode de stockage. |
+| `/keys move 3 1` | Donner la priorité à la troisième clé. |
+| `/keys test` | Tester l’accès au catalogue de chaque clé sans génération. Une lecture réussie ne garantit pas de quota disponible. |
+| `/keys remove 2` | Retirer la deuxième clé après confirmation. |
+| `/usage keys` | Comparer les compteurs locaux. `/status` indique la dernière clé utilisée dans la conversation. |
+
+`/connect` configure la clé principale. Pour conserver la liste existante, ajoute les suivantes avec `/keys add`. Les clés enregistrées sont conservées ensemble dans le trousseau Linux ou dans le coffre Windows DPAPI. Sans coffre disponible, utilise une clé temporaire. Une variable d’environnement reste prioritaire au redémarrage. Les changements de position des clés d’environnement et de session sont temporaires. `/logout` retire les clés enregistrées de ce fournisseur, avec confirmation si plusieurs clés sont présentes.
+
+Chaque nouveau tour commence avec la première clé. Un refus HTTP explicite d’authentification, de solde ou de quota peut déclencher une bascule, dans l’ordre et une seule fois par clé. Le CLI renvoie les mêmes entrées au même modèle, avec le même effort, les mêmes outils et leurs résultats. Il garde la clé de secours pendant le reste du tour. Les appels refusés ne s’ajoutent pas aux compteurs de tokens. Si la liste est épuisée, ajoute une clé puis utilise `/continue`.
+
+Avec Vercel, ASCLII contrôle le modèle et les niveaux d’effort de chaque clé candidate. Une clé limitée au Token Pass ou de portée non confirmée ne bascule pas automatiquement vers une clé standard. Les clés d’une même équipe peuvent partager le même quota. Choisis uniquement des clés autorisées à traiter le même contexte de projet.
+
+Aucune bascule après une réponse partielle, un délai réseau ou une erreur serveur ambiguë. Une tâche déjà créée à distance, un identifiant de reprise OpenAI et une connexion audio temps réel restent attachés à leur clé. Le CLI évite ainsi de doubler un appel potentiellement payant.
+
+## Effort du modèle
+
+`/effort` et `/variant` ouvrent le même sélecteur. Sur Android, touche aussi le niveau affiché près du profil. Depuis le terminal, `asclii effort` affiche les choix sans génération. `--effort` et `--variant` s’appliquent au lancement courant.
+
+- `/effort auto` laisse ASCLII utiliser la valeur par défaut du modèle ou réduire l’effort à `low` si le modèle le permet en mode Éco ou pour une demande courte.
+- `/variant high` fixe le niveau. Un choix incompatible est refusé avant la génération. `/model` repart sur `auto` sauf si tu fournis le niveau, par exemple `/model flash high`.
+- Pour Vercel, les niveaux proviennent du [catalogue de la clé](https://vercel.com/docs/ai-gateway/models-and-providers/reasoning). Les modèles sans contrôle confirmé restent en `auto`. `/models refresh` actualise le cache.
+- Les [efforts OpenAI](https://developers.openai.com/api/docs/guides/reasoning) et [DeepSeek direct](https://api-docs.deepseek.com/guides/thinking_mode/) dépendent du modèle. `/config reasoning_summary on` active les synthèses OpenAI. `/persistent` gère séparément le mode longue durée d’Astra.
 
 ## Choisir un modèle
 
@@ -222,7 +253,7 @@ Les identifiants officiels suivent les mises à jour du service. [Le catalogue d
 /provider openai
 ```
 
-L’effort accepte `auto`, `none`, `low`, `high` et `max`. Avec DeepSeek, `/thinking off` désactive le raisonnement et `/thinking on` rétablit le choix automatique. ASCLII affiche la réponse finale et les actions, en gardant les éléments de raisonnement nécessaires aux échanges avec les outils dans le journal du tour en cours. Les pièces jointes PDF et audio ne sont pas envoyées à DeepSeek par ce CLI.
+L’effort accepte `auto`, `none`, `low`, `high` et `max`. Avec DeepSeek, `/effort none` désactive le raisonnement et `/effort auto` rétablit le choix automatique. ASCLII affiche la réponse finale et les actions, en gardant les éléments de raisonnement nécessaires aux échanges avec les outils dans le journal du tour en cours. Les pièces jointes PDF et audio ne sont pas envoyées à DeepSeek par ce CLI.
 
 [L’API Responses de DeepSeek](https://api-docs.deepseek.com/guides/responses_api/) fonctionne sans état distant. ASCLII réunit le contexte localement et regroupe les anciens appels d’outils avec leurs résultats quand le tour s’allonge. Persistent natif, Fast, les fenêtres différées, les médias spécialisés et les tâches distantes restent propres à OpenAI. `/usage` applique les [tarifs DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/) aux tokens d’entrée, de cache et de sortie selon les créneaux UTC. Les exceptions pour jours fériés chinois ne sont pas déduites. Le relevé du fournisseur fait foi.
 
@@ -272,10 +303,10 @@ Les tours ordinaires utilisent `store: false` sur Responses. Persistent et `/rem
 | `/orchestrator` | Coordonner le travail et proposer une délégation facturée séparément. |
 | `/spawn explore Où est le serveur ?` | Lancer une analyse indépendante en lecture seule. |
 | `/parallel plan,review Examine cette migration` | Lancer deux analyses simultanées et réunir leurs réponses. |
-| `/btw Pourquoi ce choix ?` | Poser une question à part sur le contexte actuel. |
+| `/side Pourquoi ce choix ?` | Poser une question à part sur le contexte actuel. |
 | `/subagents` | Rouvrir une discussion liée. |
 
-`/agents` ouvre le sélecteur. Les agents lancés en parallèle sont isolés en lecture seule, jusqu’à cinq à la fois. Chaque agent consomme sa propre part de tokens. `/usage` présente le total local et les sous-totaux connus. Le tableau de bord du fournisseur reste la référence pour la facturation. Désactive Persistent avant de lancer ces analyses parallèles.
+`/agent` ouvre le sélecteur. Les agents lancés en parallèle sont isolés en lecture seule, jusqu’à cinq à la fois. Chaque agent consomme sa propre part de tokens. `/usage` présente le total local et les sous-totaux connus. Le tableau de bord du fournisseur reste la référence pour la facturation. Désactive Persistent avant de lancer ces analyses parallèles.
 
 ## Travailler sans perdre les changements
 
@@ -307,9 +338,9 @@ Les tours ordinaires utilisent `store: false` sur Responses. Persistent et `/rem
 | `/permissions auto` | Création et édition dans le projet | Confirmation |
 | `/permissions full` | Création et édition sans question | Exécution sans question avec tes droits Windows |
 
-Le déplacement et la suppression structurés exigent toujours une confirmation. Les appels MCP et les hooks sont également soumis à confirmation. L’activation de `/auto-approve` équivaut au niveau `full` pour le terminal courant. `--full-auto` en ligne de commande correspond au niveau `auto`. Pour éviter toute ambiguïté, privilégie `--permissions ask`, `read` ou `auto`.
+Le déplacement et la suppression structurés exigent toujours une confirmation. Les appels MCP et les hooks sont également soumis à confirmation. `--full-auto` en ligne de commande correspond au niveau `auto`. Pour éviter toute ambiguïté, privilégie `--permissions ask`, `read` ou `auto`.
 
-Les outils de fichiers vérifient les limites du projet, les chemins sensibles et les liens. Les recherches excluent également de nombreux dossiers générés et utilisent les fichiers `.gitignore`. **PowerShell s’exécute avec tes droits Windows et peut agir hors du dossier.** `/sandbox` et `/setup-default-sandbox` restreignent les outils de l’agent à la lecture structurée. Ils ne créent aucune machine virtuelle. Ne donne l’accès complet qu’à un projet et à des commandes de confiance.
+Les outils de fichiers vérifient les limites du projet, les chemins sensibles et les liens. Les recherches excluent également de nombreux dossiers générés et utilisent les fichiers `.gitignore`. **Le shell s’exécute avec tes droits et peut agir hors du dossier.** `/permissions read` et `/permissions default read` restreignent les outils de l’agent à la lecture structurée. Ils ne créent aucune machine virtuelle. Ne donne l’accès complet qu’à un projet et à des commandes de confiance.
 
 - `/connect session` ou `/connect deepseek session` garde la clé dans le processus courant. `/connect` utilise la protection DPAPI de ton compte Windows. `OPENAI_API_KEY` et `DEEPSEEK_API_KEY` ont priorité au prochain lancement pour leurs fournisseurs respectifs. `/logout` oublie la clé locale du fournisseur actif, `/logout deepseek` celle de DeepSeek. Les variables de ton PowerShell parent restent intactes.
 - Les données sont dans `%LOCALAPPDATA%\asclii`, ou dans `ASCLII_HOME` si tu le définis. Les corps de conversation et le journal sont chiffrés sous Windows. Les chemins de projet et métadonnées d’index, les réglages, modèles en cache, notes de mémoire et préréglages sont lisibles sur disque. Ne mets aucun secret dans les notes, hooks et modèles de texte.
@@ -362,12 +393,12 @@ Les noms et alias permettent de retrouver les habitudes de terminal. ASCLII s’
 
 | Commandes | Comportement d’ASCLII |
 | --- | --- |
-| `/app`, `/share`, `/unshare` | Lecture et partage manuel d’une copie HTML locale. |
-| `/apps`, `/plugins`, `/mcp` | Serveurs MCP configurés par toi et extensions Markdown locales. |
+| `/share ouvrir`, `/share`, `/unshare` | Lecture et partage manuel d’une copie HTML locale. |
+| `/plugins`, `/mcp` | Serveurs MCP configurés par toi et extensions Markdown locales. |
 | `/remote`, `/daemon` | Suivi d’une réponse OpenAI en arrière-plan et gestion des processus de cette instance. |
 | `/teams`, `/profile`, `/usage` | Organisation et projet OpenAI, connexion et compteurs du fournisseur actif. |
 | `/ide`, `/editor` | Fichier joint ou sélection collée dans l’éditeur externe. |
-| `/resume-codex`, `/resume-claude`, `/import` | Import des messages lisibles et compatibles. Les authentifications et les historiques d’outils ne sont pas importés. |
+| `/import codex`, `/import claude`, `/import` | Import des messages lisibles et compatibles. Les authentifications et les historiques d’outils ne sont pas importés. |
 | `/daybreak` | Réglage Blue pour les projets OpenAI approuvés. Cette commande n’accorde aucun accès. |
 
 Pour diagnostiquer un souci, commence par `/doctor`, puis `/warnings`. Une erreur 401 demande de vérifier la clé. Une erreur 403 ou un modèle absent peut venir des droits du projet. En cas de limite 429, contrôle les limites et la facturation du projet avant de relancer.

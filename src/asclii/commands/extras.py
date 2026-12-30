@@ -11,9 +11,7 @@ from . import command
 GROUP = "Extensions"
 
 
-@command(
-    "help", "Système", "Voir les commandes et chercher par mot-clé", "? commands h", "[nom | recherche]"
-)
+@command("help", "Système", "Voir les commandes et chercher par mot-clé", "", "[nom | recherche]")
 def help_command(a, arg, key):
     term = arg.lower().lstrip("/")
     if not term and a.ui.interactive and a.in_loop:
@@ -55,7 +53,7 @@ def help_command(a, arg, key):
     a.ui.info("/help nom pour les arguments · / pour filtrer · @fichier pour joindre · ! pour shell")
 
 
-@command("exit", "Système", "Quitter et conserver la session", "quit q bye")
+@command("exit", "Système", "Quitter et conserver la session", "q")
 def exit_cli(a, arg, key):
     a.running = False
     if a.s.revision:
@@ -63,17 +61,15 @@ def exit_cli(a, arg, key):
 
 
 @command(
-    "memories",
+    "memory",
     GROUP,
     "Gérer les notes locales de ce projet",
-    "memory remember",
+    "",
     "[add texte | remove n | on | off | clear]",
 )
 def memories(a, arg, key):
     path = a.store.memory_path(a.ws.root)
     notes = load_json(path, [])
-    if key == "remember" and arg:
-        arg = "add " + arg
     op, text = split_first(arg)
     if op in ("on", "off"):
         a.cfg.memory = op == "on"
@@ -102,7 +98,7 @@ def memories(a, arg, key):
     "presets",
     GROUP,
     "Créer ou utiliser des commandes personnelles",
-    "preset prompts workflow workflows",
+    "",
     "[add nom texte | run nom [arguments] | remove nom]",
 )
 def presets(a, arg, key):
@@ -134,7 +130,7 @@ def presets(a, arg, key):
     "skills",
     GROUP,
     "Découvrir les compétences Markdown et en joindre une au tour",
-    "skill",
+    "",
     "[nom [demande]]",
 )
 def skills(a, arg, key):
@@ -155,7 +151,7 @@ def skills(a, arg, key):
         return a.ask(task)
 
 
-@command("plugins", GROUP, "Gérer les extensions Markdown locales", "plugin", "[enable nom | disable nom]")
+@command("plugins", GROUP, "Gérer les extensions Markdown locales", "", "[enable nom | disable nom]")
 def plugins(a, arg, key):
     op, name = split_first(arg)
     if op in ("enable", "disable"):
@@ -215,7 +211,7 @@ def hooks(a, arg, key):
     "mcp",
     GROUP,
     "Gérer des serveurs MCP stdio ou HTTPS",
-    "mcps apps connectors",
+    "",
     "[add nom cible | connect nom | login nom VARIABLE | tools | call nom outil {…} | disconnect nom | remove nom]",
 )
 def mcp(a, arg, key):

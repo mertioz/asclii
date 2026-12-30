@@ -8,6 +8,7 @@ import re
 from ..common import Problem, atomic_write, clip, fingerprint, redact, short_path, unquote
 from ..context import import_messages, transcript, transcript_paths
 from ..engine import abandon, account_signature, finish_turn
+from ..keyroute import KeyRoute
 from ..processes import clipboard
 from ..provider import BUSY, output_text
 from ..vercel import route_summary, routing
@@ -29,7 +30,7 @@ def show_session(a, s):
         a.ui.warn("Tour en attente. /continue pour reprendre, /cancel pour l’arrêter.")
 
 
-@command("new", GROUP, "Commencer une nouvelle discussion", "clear reset", "[demande]")
+@command("new", GROUP, "Commencer une nouvelle discussion", "clear", "[demande]")
 def new(a, arg, key):
     if key == "clear" and a.ui.interactive and not a.ui.screen:
         a.ui.console.clear()
@@ -46,7 +47,7 @@ def new(a, arg, key):
     "sessions",
     GROUP,
     "Lister, rechercher et rouvrir les discussions",
-    "history list chats",
+    "",
     "[all | archived | recherche]",
 )
 def sessions(a, arg, key):
@@ -81,7 +82,7 @@ def sessions(a, arg, key):
     "resume",
     GROUP,
     "Reprendre une discussion ou le dernier tour interrompu",
-    "continue load",
+    "continue",
     "[id | nom | last]",
 )
 def resume(a, arg, key):
@@ -98,7 +99,7 @@ def resume(a, arg, key):
         return a.ask(resume=True)
 
 
-@command("cancel", GROUP, "Annuler une tâche en attente, y compris chez OpenAI", "abort")
+@command("cancel", GROUP, "Annuler une tâche en attente, y compris chez OpenAI", "")
 def cancel(a, arg, key):
     s = a.s
     p = s.pending
@@ -106,9 +107,8 @@ def cancel(a, arg, key):
         a.ui.info("Aucun tour en attente.")
         return
     if p.get("stage") == "poll":
-        if account_signature(a.client) != p.get("account"):
-            raise Problem("Reviens au projet OpenAI et à la clé d’origine pour annuler.")
-        result = a.client.cancel(p["rid"])
+        client = KeyRoute(a.client, a.ui).resume(account_signature, p.get("account"))
+        result = client.cancel(p["rid"])
         if result.get("status") in BUSY:
             a.ui.info("Demande d’annulation envoyée. /continue pour contrôler le résultat.")
             return
@@ -116,7 +116,7 @@ def cancel(a, arg, key):
             s.account(
                 result.get("usage"),
                 model=result.get("model") or p["model"],
-                key_id=a.client.usage_id,
+                key_id=client.usage_id,
                 tier=result.get("service_tier") or ("fast" if p["options"].get("fast") else "default"),
                 window=p["options"].get("window", "soonest"),
                 tools=result.get("tool_usage"),
@@ -135,7 +135,7 @@ def cancel(a, arg, key):
             s.account(
                 result["usage"],
                 model=result.get("model") or p["model"],
-                key_id=a.client.usage_id,
+                key_id=client.usage_id,
                 tier=result.get("service_tier") or ("fast" if p["options"].get("fast") else "default"),
                 window=p["options"].get("window", "soonest"),
                 tools=result.get("tool_usage"),
@@ -171,7 +171,7 @@ def unarchive(a, arg, key):
     return resume(a, arg, "resume")
 
 
-@command("delete", GROUP, "Supprimer la conversation locale après confirmation", "forget-session")
+@command("delete", GROUP, "Supprimer la conversation locale après confirmation", "")
 def delete(a, arg, key):
     a.idle()
     if not a.ui.confirm(f"Supprimer définitivement la conversation locale {a.s.short} ?"):
@@ -182,9 +182,7 @@ def delete(a, arg, key):
     new(a, "", "new")
 
 
-@command(
-    "timeline", GROUP, "Voir un tour ou créer une branche à partir de celui-ci", "messages", "[numéro]"
-)
+@command("timeline", GROUP, "Voir un tour ou créer une branche à partir de celui-ci", "", "[numéro]")
 def timeline(a, arg, key):
     if not a.s.turns:
         a.ui.info("Cette discussion est vide.")
@@ -211,7 +209,7 @@ def timeline(a, arg, key):
     "fork",
     GROUP,
     "Créer une branche de conversation, sans modifier les fichiers",
-    "branch",
+    "",
     "[numéro du tour]",
 )
 def fork(a, arg, key):
@@ -224,7 +222,7 @@ def fork(a, arg, key):
     show_session(a, child)
 
 
-@command("undo", GROUP, "Annuler le dernier tour et ses éditions structurées", "rewind")
+@command("undo", GROUP, "Annuler le dernier tour et ses éditions structurées", "")
 def undo(a, arg, key):
     a.idle()
     if not a.s.turns:
@@ -287,7 +285,7 @@ def local_recap(s):
     "compact",
     GROUP,
     "Réduire le contexte actif en conservant la transcription",
-    "summarize compress",
+    "",
     "[local | ai]",
 )
 def compact(a, arg, key):
@@ -320,7 +318,7 @@ def compact(a, arg, key):
     a.ui.info("La transcription complète reste disponible dans /timeline.")
 
 
-@command("recap", GROUP, "Résumer les derniers échanges et leurs fichiers", "summary")
+@command("recap", GROUP, "Résumer les derniers échanges et leurs fichiers", "")
 def recap(a, arg, key):
     a.ui.answer(local_recap(a.s))
 
@@ -329,14 +327,14 @@ def recap(a, arg, key):
     "copy",
     GROUP,
     "Copier la dernière réponse ou un bloc de code",
-    "copy-session",
+    "",
     "[code | numéro | session]",
 )
 def copy(a, arg, key):
     if not a.s.last:
         raise Problem("Aucune réponse à copier.")
     text = a.s.last
-    if key == "copy-session" or arg == "session":
+    if arg == "session":
         text = transcript(a.s)
     elif arg:
         fence = chr(96) * 3
@@ -349,9 +347,7 @@ def copy(a, arg, key):
     a.ui.ok("Copié dans le presse-papiers.")
 
 
-@command(
-    "export", GROUP, "Exporter les messages en Markdown ou JSON", "save", "[fichier.md | fichier.json]"
-)
+@command("export", GROUP, "Exporter les messages en Markdown ou JSON", "", "[fichier.md | fichier.json]")
 def export(a, arg, key):
     target = a.ws.path(arg or f"asclii-{a.s.short}.md")
     if target.suffix.lower() not in (".md", ".json"):
@@ -405,18 +401,13 @@ def share(a, arg, key):
     a.s.share = {"hash": fingerprint(data)}
     a.saved()
     a.ui.ok("Copie locale · " + str(path) + " · aucun envoi")
-    if arg == "ouvrir" or key == "app":
+    if arg == "ouvrir":
         if os.name == "nt":
             os.startfile(path)
         else:
             import webbrowser
 
             webbrowser.open(path.as_uri())
-
-
-@command("app", GROUP, "Ouvrir une vue HTML locale, en lecture seule")
-def app_view(a, arg, key):
-    return share(a, "ouvrir", key)
 
 
 @command("unshare", GROUP, "Supprimer la copie HTML locale si elle est intacte")
@@ -435,12 +426,10 @@ def unshare(a, arg, key):
     "import",
     GROUP,
     "Importer un export ASCLII ou les messages Codex et Claude",
-    "resume-codex resume-claude",
+    "",
     "[fichier.json | codex [uuid] | claude [uuid]]",
 )
 def import_chat(a, arg, key):
-    if key.startswith("resume-"):
-        arg = key[7:] + " " + arg
     kind, _, sid = arg.partition(" ")
     if kind in ("codex", "claude"):
         paths = transcript_paths(kind, a.ws.root, sid.strip())
@@ -472,7 +461,7 @@ def import_chat(a, arg, key):
             for t in source["turns"]
         ]
     else:
-        a.ui.info("/import fichier.json  ·  /resume-codex [uuid]  ·  /resume-claude [uuid]")
+        a.ui.info("/import fichier.json  ·  /import codex [uuid]  ·  /import claude [uuid]")
         return
     session = a.new()
     session.name = name

@@ -28,6 +28,7 @@ class APIError(Problem):
     def __init__(self, message: str, status: int = 0, code: str = ""):
         self.status = status
         self.code = code
+        self.key_rejected = False
         super().__init__(message)
 
 
@@ -67,6 +68,25 @@ class ResponsesClient:
         self._lock = threading.Lock()
         self._http = None
         self.rates = {}
+        self.backups = []
+
+    def configure_keys(self, keys, cfg):
+        for other in self.backups:
+            other.close()
+        self.backups = []
+        self.key = keys[0] if keys else ""
+        self.rates.clear()
+        for key in keys[1:]:
+            other = make_client(self.provider, key, cfg, transport=self.transport)
+            if self.provider == "vercel":
+                other.home = self.home
+            self.backups.append(other)
+
+    @property
+    def chain(self):
+        for other in self.backups:
+            other.organization, other.project = self.organization, self.project
+        return (self, *self.backups)
 
     @property
     def usage_id(self):
@@ -97,6 +117,8 @@ class ResponsesClient:
             raise Problem("Clé invalide. Saisis uniquement la clé dans /connect.")
 
     def close(self):
+        for other in self.backups:
+            other.close()
         if self._http:
             self._http.close()
             self._http = None
@@ -163,7 +185,33 @@ class ResponsesClient:
                         err = payload.get("error", payload)
                     except (ValueError, AttributeError):
                         err = resp.reason_phrase
-                    raise self._error(err, resp.status_code, resp.headers.get("x-request-id", ""))
+                    failure = self._error(err, resp.status_code, resp.headers.get("x-request-id", ""))
+                    # Une erreur SSE, un délai ou une interruption après acceptation ne passent jamais ici.
+                    failure.key_rejected = resp.status_code in (401, 402, 429) or (
+                        resp.status_code == 403
+                        and (
+                            failure.code
+                            in (
+                                "insufficient_quota",
+                                "quota_exceeded",
+                                "invalid_api_key",
+                                "insufficient_credits",
+                                "no_providers_available",
+                                "key_budget_exceeded",
+                            )
+                            or any(
+                                word in str(failure).lower()
+                                for word in (
+                                    "quota exceeded",
+                                    "insufficient credits",
+                                    "allowance exhausted",
+                                    "token pass credit",
+                                    "spending limit",
+                                )
+                            )
+                        )
+                    )
+                    raise failure
                 yield resp
         except httpx.TimeoutException as ex:
             raise APIError(
@@ -315,6 +363,7 @@ class Vercel(ResponsesClient):
             raise Problem("Le modèle ne correspond pas au fournisseur connecté.")
         model = normalize(body["model"])
         self.check_model(model)
+        validate_effort(model, body.get("reasoning", {}).get("effort", "auto"), self)
         return self._send({**body, "model": model.replace("vercel/", "deepseek/", 1)}, delta)
 
 
@@ -359,6 +408,7 @@ class OpenAI(ResponsesClient):
                 if t["type"] == "function"
             ]
         if options.get("effort", "auto") != "auto":
+            validate_effort(model, options["effort"])
             spec["reasoning_effort"] = options["effort"]
         if options.get("fast"):
             spec["service_tier"] = "fast"
@@ -406,7 +456,7 @@ def make_client(provider, key, cfg, *, transport=None):
     raise Problem("Fournisseur inconnu.")
 
 
-def deepseek_body(model, instructions, items, tools, options):
+def deepseek_body(model, instructions, items, tools, options, client=None):
     """Liste positive des paramètres de /responses. L'historique reste géré localement."""
     if any(options.get(k) for k in ("persistent", "remote", "fast", "daybreak")) or options.get(
         "window"
@@ -418,7 +468,7 @@ def deepseek_body(model, instructions, items, tools, options):
     if options.get("max_output_tokens"):
         body["max_output_tokens"] = options["max_output_tokens"]
     effort = options.get("effort", "auto")
-    validate_effort(model, effort)
+    validate_effort(model, effort, client)
     if effort != "auto":
         body["reasoning"] = {"effort": effort}
     specs = [tool for tool in tools if tool["type"] == "function"]
@@ -439,12 +489,13 @@ def response_body(
     tools: list[dict],
     options: dict,
     previous: str = "",
+    client=None,
 ) -> dict:
     model = normalize(model)
     if provider_for(model) in ("deepseek", "vercel"):
         if previous:
             raise Problem("DeepSeek attend l’historique local, sans identifiant de reprise distant.")
-        return deepseek_body(model, instructions, items, tools, options)
+        return deepseek_body(model, instructions, items, tools, options, client)
     info = model_info(model)
     effort = options.get("effort", "auto")
     persistent = options.get("persistent", False)

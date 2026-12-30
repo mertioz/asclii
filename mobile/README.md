@@ -12,6 +12,10 @@ Le téléphone commande une instance dédiée du CLI installée sur le PC. Les d
 - Les chemins, commandes shell, fichiers joints, périphériques audio, exports et presse-papiers de `/copy` correspondent au PC. L’app permet également de sélectionner du texte Android. Le rendu mobile privilégie le texte et les tableaux simples. Les raccourcis clavier et les animations de démonstration sont adaptés au tactile.
 - La mise en arrière-plan ferme la connexion. Un appel déjà envoyé peut continuer ou être facturé. Vérifie la conversation et `/status` avant de reprendre une opération interrompue. Le service utilise une session dédiée, donc il ne permet pas de répondre aux confirmations d’un autre terminal.
 
+### Effort et clés de secours
+
+Touche le niveau près du profil ou saisis `/variant` pour voir les efforts du modèle. Dans **Options → Clés API**, ajoute des clés en saisie masquée, teste leur catalogue ou déplace une clé à la position voulue. Les secrets sont conservés sur le PC. Les compteurs par clé restent accessibles avec `/usage keys`. Les règles de bascule et de récupération figurent dans le [guide du CLI](../README.md#priorité-des-clés-api).
+
 ## Accès et sécurité
 
 Le service utilisateur `asclii-mobile.service` fonctionne dans la session graphique Linux. Il utilise le compte courant et démarre les conversations dans le dossier personnel, avec les permissions habituelles du CLI. Le téléphone associé peut contrôler les outils et autoriser des commandes avec les droits de ce compte. Protège son déverrouillage. En cas de perte, exécute **`asclii mobile off`** sur le PC. Avant tout nouvel appairage, révoque le certificat du téléphone en retirant `phone.der` du répertoire d’identité, puis remplace ses jetons de relais et mets à jour leurs empreintes côté Worker.

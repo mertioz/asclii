@@ -199,12 +199,12 @@ def test_effort_search_images_and_limits(app, env):
     assert first["tools"][-1] == {"type": "deepseek_web_search"}
     assert first["input"][-1]["content"][-1]["type"] == "input_image"
     app.execute("/model deepseek-v4-pro")
-    app.execute("/thinking off")
+    app.execute("/effort none")
     app.execute("/web Dernières actualités")
     second = json.loads(env.requests[1].content)
     assert second["tools"][-1] == {"type": "web_search"}
     assert second["reasoning"] == {"effort": "none"}
-    app.execute("/thinking on")
+    app.execute("/variant auto")
     app.execute("/quick bref")
     assert "tools" not in json.loads(env.requests[2].content)
     app.attachments.append({"type": "input_image", "image_url": "x", "name": "t.png"})

@@ -9,6 +9,7 @@ from .common import Problem, redact, timestamp
 from .context import expand_mentions
 from .engine import Engine
 from .extensions import AGENT_ALIASES, Extensions
+from .keyroute import KeyRoute
 from .meter import guard, inherit_budget, limits
 from .models import (
     VERCEL_FLASH,
@@ -38,6 +39,7 @@ class App:
         self.s = session
         self.clients = {client.provider: client} if client is not None else {}
         self.transport = client.transport if client is not None else None
+        self.key_stamps = {}
         self.permission = permission
         self.servers = {}
         self.jobs = Jobs()
@@ -67,15 +69,33 @@ class App:
                 )
                 vault.override = ""
                 token = ""
-            self.clients[provider] = make_client(provider, token, self.cfg, transport=self.transport)
-        if provider == "vercel":
-            self.clients[provider].home = self.store.home
+            client = make_client(provider, token, self.cfg, transport=self.transport)
+            self.clients[provider] = client
+            if provider == "vercel":
+                client.home = self.store.home
+            client.configure_keys(vault.keys(), self.cfg)
+            self.key_stamps[provider] = vault.stamp()
         return self.clients[provider]
+
+    def refresh_keys(self, provider):
+        client = self.client_for(provider)
+        vault = self.store.vaults[provider]
+        client.configure_keys(vault.keys(), self.cfg)
+        self.key_stamps[provider] = vault.stamp()
+        if provider == self.client.provider:
+            self.ui.secret = client.key
+            self.models_seen = []
+
+    def model_client(self, model):
+        client = self.client_for(provider_for(model))
+        if client.provider == "vercel" and client.key:
+            return KeyRoute(client, self.ui).prepare(model, "auto")
+        return client
 
     def select_provider(self, provider, *, remember=True):
         model = self.s.model if provider == self.client.provider else preferred_model(provider, self.cfg)
         if provider == "vercel" and self.client_for(provider).key:
-            allowed = self.clients[provider].access().ids
+            allowed = KeyRoute(self.clients[provider], self.ui).catalog_client().access().ids
             if model not in allowed:
                 model = VERCEL_FLASH if VERCEL_FLASH in allowed else allowed[0]
                 self.ui.info(f"Modèle précédent indisponible pour cette clé. Sélection de {model}.")
@@ -149,15 +169,13 @@ class App:
     def resolve_agent(self, agent):
         agent = AGENT_ALIASES.get(agent.lower(), agent.lower())
         if agent not in self.ext.agents:
-            raise Problem("Agent inconnu. Consulte /agents.")
+            raise Problem("Agent inconnu. Consulte /agent.")
         return agent
 
     def change_model(self, model, *, remember=True, effort="auto"):
         self.idle()
         name = normalize(model)
-        validate_effort(name, effort)
-        if provider_for(name) == "vercel" and self.client_for("vercel").key:
-            self.clients["vercel"].check_model(name)
+        validate_effort(name, effort, self.model_client(name))
         if provider_for(name) != self.client.provider:
             # Ne jamais envoyer une conversation, un brouillon ou des pièces jointes
             # au nouveau fournisseur par simple changement de modèle.
@@ -244,7 +262,7 @@ class App:
         if self.ui.screen and text and not resume:
             self.ui.screen.add("user", self.ui.clean(text))
         self.client.require_key()
-        if self.client.provider == "vercel" and not resume:
+        if self.client.provider == "vercel" and not resume and not self.client.backups:
             self.client.check_model(self.s.model)
         if resume and not self.s.pending:
             raise Problem("Aucun tour en attente.")
@@ -414,7 +432,12 @@ class App:
         text = text.strip()
         if not text:
             return None
-        if text.startswith("/") and redact(text, self.client.key) != text:
+        for provider, stamp in list(self.key_stamps.items()):
+            if self.store.vaults[provider].stamp() != stamp:
+                self.refresh_keys(provider)
+        if any(c.key and c.key in text for client in self.clients.values() for c in client.chain) or (
+            text.startswith("/") and redact(text, self.client.key) != text
+        ):
             raise Problem(
                 "Un secret semble présent. Saisis la clé uniquement dans le champ masqué de /connect."
             )

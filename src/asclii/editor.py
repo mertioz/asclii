@@ -125,7 +125,7 @@ def choose(ui, title, entries, selected="", search=""):
 
 class CommandHistory(InMemoryHistory):
     def append_string(self, string):
-        if redact(string) == string and not re.match(r"^/(?:connect|login|auth|key)\b", string, re.I):
+        if redact(string) == string and not re.match(r"^/(?:connect|login|auth|keys?)\b", string, re.I):
             super().append_string(string)
 
 
@@ -163,10 +163,10 @@ class Suggestions(Completer):
                 ),
                 "connect": [*PROVIDERS, "session", "status"],
                 "provider": list(PROVIDERS),
+                "keys": ["list", "add", "add session", "test", "move", "remove", *PROVIDERS],
                 "update": ["status", "check", "now", "on", "off"],
                 "logout": list(PROVIDERS),
                 "agent": list(app.ext.agents),
-                "agents": list(app.ext.agents),
                 "theme": [
                     *available(app.cfg),
                     "mix",
@@ -194,8 +194,8 @@ class Suggestions(Completer):
                 "window": ["soonest", "2h", "8h"],
                 "budget": ["tokens", "usd", "off"],
                 "usage": ["last", "project", "all", "key", "keys"],
-                "effort": efforts(app.s.model),
-                "permissions": ["ask", "read", "auto", "full"],
+                "effort": efforts(app.s.model, app.client, local=True) if canonical == "effort" else (),
+                "permissions": ["ask", "read", "auto", "full", "default read", "default ask"],
                 "goal": ["status", "pause", "resume", "clear", "done"],
                 "mcp": ["list", "add", "connect", "disconnect", "login", "remove", "tools", "call"],
                 "skills": list(app.ext.skills),
@@ -203,6 +203,8 @@ class Suggestions(Completer):
                 "diff": ["turn", "staged", "head", "branch"],
                 "config": [
                     "model",
+                    "effort",
+                    "reasoning_summary",
                     "theme",
                     "pet",
                     "max_steps",
@@ -221,10 +223,7 @@ class Suggestions(Completer):
                 "remote",
                 "privacy",
                 "vim",
-                "caffeinate",
                 "timestamps",
-                "thinking",
-                "auto-approve",
                 "web",
             ):
                 choices[canonical] = ["on", "off"]
@@ -236,7 +235,7 @@ class Suggestions(Completer):
         match = re.search(r'(?:^|\s)@("[^"]*|[^\s"]*)$', value)
         if match:
             arg = match.group(1)
-        elif value.lower().startswith(("/mention ", "/add ", "/read ", "/attach ")):
+        elif value.lower().startswith(("/mention ", "/read ")):
             arg = value.partition(" ")[-1]
         else:
             return

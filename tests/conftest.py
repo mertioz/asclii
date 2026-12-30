@@ -1,3 +1,4 @@
+import sys
 from types import SimpleNamespace
 
 import httpx
@@ -28,6 +29,11 @@ class Display:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    # Aucun dialogue avec le vrai trousseau du bureau lors des tests.
+    if sys.platform == "linux":
+        from asclii.state import Vault
+
+        monkeypatch.setattr(Vault, "can_save", False)
     home = tmp_path / "local"
     monkeypatch.setenv("ASCLII_HOME", str(home))
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)

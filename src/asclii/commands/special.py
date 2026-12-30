@@ -1,19 +1,18 @@
 from __future__ import annotations
 
 from ..common import Problem, split_first
+from ..keyroute import KeyRoute
 from ..models import model_info, normalize
 from . import command
 
 GROUP = "Médias et données"
 
 
-@command(
-    "image", GROUP, "Générer une image dans un nouveau fichier", "imagine", "[--model nom] description"
-)
-@command("speak", GROUP, "Créer un fichier audio à partir d’un texte", "tts", "[--model nom] texte")
-@command("transcribe", GROUP, "Transcrire un enregistrement du projet", "stt", "[--model nom] chemin")
-@command("embed", GROUP, "Enregistrer un vecteur au format JSON", "embeddings", "[--model nom] texte")
-@command("moderate", GROUP, "Afficher la classification du texte par OpenAI", "moderation", "texte")
+@command("image", GROUP, "Générer une image dans un nouveau fichier", "", "[--model nom] description")
+@command("speak", GROUP, "Créer un fichier audio à partir d’un texte", "", "[--model nom] texte")
+@command("transcribe", GROUP, "Transcrire un enregistrement du projet", "", "[--model nom] chemin")
+@command("embed", GROUP, "Enregistrer un vecteur au format JSON", "", "[--model nom] texte")
+@command("moderate", GROUP, "Afficher la classification du texte par OpenAI", "", "texte")
 def special(a, arg, key):
     a.openai_only()
     from ..media import dispatch
@@ -43,7 +42,7 @@ def special(a, arg, key):
     "voice",
     GROUP,
     "Dicter le prochain message ou parler au modèle audio",
-    "dictate",
+    "",
     "[chemin audio | chat | direct | translate fr fichier.wav]",
 )
 def voice(a, arg, key):
@@ -78,10 +77,11 @@ def voice(a, arg, key):
         name, data = "dictee.wav", make_wav(record(a.ui))
     a.ui.busy("Transcription de la dictée")
     try:
-        text, usage = transcribe(a.client, "gpt-transcribe", name, data)
+        route = KeyRoute(a.client, a.ui)
+        text, usage = transcribe(route, "gpt-transcribe", name, data)
     finally:
         a.ui.stop_busy()
-    a.s.account(usage, model="gpt-transcribe", key_id=a.client.usage_id)
+    a.s.account(usage, model="gpt-transcribe", key_id=route.current.usage_id)
     a.saved()
     if a.ui.interactive:
         a.draft = a.ui.clean(text)

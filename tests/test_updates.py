@@ -206,8 +206,8 @@ def test_update_preferences_are_local(env):
     try:
         app.execute("/update off")
         assert not Settings.load(env.home).auto_update
-        app.execute("/maj status")
-        app.execute("/upgrade on")
+        app.execute("/update status")
+        app.execute("/update on")
         assert Settings.load(env.home).auto_update
         assert not env.requests
     finally:

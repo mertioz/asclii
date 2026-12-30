@@ -21,10 +21,17 @@ MODES = {
     "permissions",
     "Sécurité",
     "Régler les autorisations du terminal actuel",
-    "approvals permission",
-    "[ask | read | auto | full]",
+    "",
+    "[ask | read | auto | full | default read | default ask]",
 )
 def permissions(a, arg, key):
+    if arg in ("default read", "default ask"):
+        mode = arg.split()[1]
+        a.cfg.read_only = mode == "read"
+        a.configure()
+        a.permission = mode
+        a.ui.ok(f"{mode} · pour cette session et les prochains lancements.")
+        return
     if not arg:
         arg = a.ui.pick("Autorisations", list(MODES.items()), selected=a.permission)
         if not arg:
@@ -44,41 +51,6 @@ def permissions(a, arg, key):
         return
     a.permission = arg
     a.ui.ok(f"{arg} · {MODES[arg]}")
-
-
-@command(
-    "auto-approve",
-    "Sécurité",
-    "Activer ou couper les approbations automatiques du terminal",
-    "autoapprove approve-all approveall",
-    "[on | off]",
-)
-def auto_approve(a, arg, key):
-    return permissions(a, "full" if switch(arg, a.permission == "full") else "ask", key)
-
-
-@command(
-    "sandbox", "Sécurité", "Restreindre les outils de l’agent à la lecture structurée", "", "[on | off]"
-)
-def sandbox(a, arg, key):
-    on = switch(arg, a.permission == "read")
-    permissions(a, "read" if on else "ask", key)
-    a.ui.info("Restriction ASCLII au niveau des outils. Le terminal n’est pas une machine virtuelle.")
-
-
-@command(
-    "setup-default-sandbox",
-    "Sécurité",
-    "Démarrer les prochains terminaux en lecture seule",
-    "",
-    "[on | off]",
-)
-def setup(a, arg, key):
-    on = switch(arg or "on", a.cfg.read_only)
-    a.cfg.read_only = on
-    a.configure()
-    sandbox(a, "on" if on else "off", key)
-    a.ui.info("Préférence enregistrée pour les prochains lancements.")
 
 
 @command("approve", "Sécurité", "Réessayer une action refusée après réexamen des arguments")
@@ -151,7 +123,7 @@ def gallery(a, kind, *, tab=0, search=""):
     "theme",
     GROUP,
     "Prévisualiser les couleurs et composer un duo",
-    "themes color colors",
+    "themes",
     "[nom | #RRGGBB [#RRGGBB] | mix teinte1 teinte2 | save nom | delete nom | list | reset]",
 )
 def theme(a, arg, key):
@@ -214,7 +186,7 @@ def theme(a, arg, key):
     a.ui.ok(f"Thème · {palette.name}   {palette.primary}  +  {palette.secondary}")
 
 
-@command("veille", GROUP, "Voir le lys en pleine floraison et ses métamorphoses", "idle screensaver")
+@command("veille", GROUP, "Voir le lys en pleine floraison et ses métamorphoses", "")
 def screensaver(a, arg, key):
     if arg:
         raise Problem("Tape /veille sans argument pour lancer l’aperçu.")
@@ -238,7 +210,7 @@ def screensaver(a, arg, key):
     "animations",
     GROUP,
     "Choisir les objets animés et leur vitesse",
-    "animation motion objets demo",
+    "demo",
     "[demo | veille | normal | calme | rapide | reset | accueil, réflexion, réponse ou outils puis objet]",
 )
 def animation(a, arg, key):
@@ -282,7 +254,7 @@ def animation(a, arg, key):
     a.ui.ok(PHASES[phase] + " · " + name)
 
 
-@command("pet", GROUP, "Choisir la mascotte ASCII", "pets", "[lynx | owl | bot | fox | off]")
+@command("pet", GROUP, "Choisir la mascotte ASCII", "", "[lynx | owl | bot | fox | off]")
 def pet(a, arg, key):
     if not arg:
         arg = a.ui.pick(
@@ -326,28 +298,12 @@ def tui(a, arg, key):
 
 
 @command("vim", GROUP, "Basculer entre l’édition Vim et Emacs", "", "[on | off]")
-@command("timestamps", GROUP, "Afficher l’heure des événements", "toggle-timestamps", "[on | off]")
+@command("timestamps", GROUP, "Afficher l’heure des événements", "", "[on | off]")
 @command("raw", GROUP, "Afficher la réponse Markdown brute", "", "[on | off]")
 @command("privacy", GROUP, "Masquer e-mails, IP et profils Windows à l’écran", "", "[on | off]")
-@command(
-    "thinking",
-    "Fournisseurs",
-    "Régler la réflexion DeepSeek ou les synthèses de raisonnement OpenAI",
-    "toggle-thinking",
-    "[on | off | effort]",
-)
-@command("caffeinate", GROUP, "Garder Windows éveillé pendant un tour", "caffenate awake", "[on | off]")
 def toggle(a, arg, key):
     name = a.registry.canonical(key)
-    if name == "thinking" and arg and arg not in ("on", "off", "toggle"):
-        return a.registry.execute(a, "/effort " + arg)
-    if name == "thinking" and a.client.provider in ("deepseek", "vercel"):
-        active = switch(arg, a.s.effort != "none")
-        return a.registry.execute(a, "/effort " + ("auto" if active else "none"))
     enabled = switch(arg, getattr(a.cfg, name))
-    if name == "caffeinate":
-        keep_awake(enabled)
-        keep_awake(False)
     setattr(a.cfg, name, enabled)
     a.configure()
     if name == "privacy" and a.ui.screen:
@@ -402,7 +358,7 @@ def title(a, arg, key):
     "keymap",
     GROUP,
     "Afficher ou modifier les raccourcis clavier",
-    "keys shortcuts",
+    "",
     "[commande c-touche | reset]",
 )
 def keymap(a, arg, key):
@@ -464,7 +420,7 @@ def keymap(a, arg, key):
     "config",
     GROUP,
     "Consulter ou modifier la configuration utilisateur",
-    "settings prefs",
+    "",
     "[propriété valeur]",
 )
 def config(a, arg, key):
@@ -486,19 +442,39 @@ def config(a, arg, key):
         "statusline",
         "vim",
         "privacy",
-        "thinking",
+        "reasoning_summary",
         "raw",
         "timestamps",
         "caffeinate",
         "search",
     ]
+
+    def read(field):
+        if field == "reasoning_summary":
+            return a.cfg.thinking
+        if field in ("model", "effort"):
+            return getattr(a.s, field)
+        return getattr(a.cfg, field)
+
     if not name:
-        a.ui.table(("Réglage", "Valeur"), [(k, str(getattr(a.cfg, k))) for k in [*allowed, *limits]])
+        a.ui.table(("Réglage", "Valeur"), [(k, str(read(k))) for k in [*allowed, *limits]])
         a.ui.info(str(a.store.home / "config.json"))
         return
     if name in allowed:
         if not value:
-            return a.ui.info(f"{name} · {getattr(a.cfg, name)}")
+            return a.ui.info(f"{name} · {read(name)}")
+        if name in ("reasoning_summary", "caffeinate"):
+            enabled = switch(value, read(name))
+            if name == "reasoning_summary":
+                a.openai_only()
+                a.cfg.thinking = enabled
+            else:
+                keep_awake(enabled)
+                keep_awake(False)
+                a.cfg.caffeinate = enabled
+            a.configure()
+            a.ui.ok(f"{name} · " + ("activé" if enabled else "désactivé"))
+            return
         return a.registry.execute(a, "/" + ("web" if name == "search" else name) + " " + value)
     if name not in limits:
         raise Problem("Réglage inconnu. Consulte /config.")
@@ -515,29 +491,7 @@ def config(a, arg, key):
     a.ui.ok(f"{name} · {value}")
 
 
-@command("experimental", GROUP, "Voir les options activables et leurs effets", "features")
-def features(a, arg, key):
-    if arg:
-        cmd, value = split_first(arg)
-        if cmd not in ("persistent", "fast", "remote", "thinking", "caffeinate", "web"):
-            raise Problem("Fonction expérimentale inconnue.")
-        return a.registry.execute(a, "/" + cmd + " " + value)
-    a.ui.table(
-        ("Option", "État", "Effet"),
-        [
-            ("/persistent", a.s.persistent, "Délai de 24 h par tour d’Astra"),
-            ("/remote", a.s.remote, "Stockage et suivi distant OpenAI"),
-            ("/thinking", a.s.effort != "none", "Réflexion DeepSeek")
-            if a.client.provider in ("deepseek", "vercel")
-            else ("/thinking", a.cfg.thinking, "Synthèses de raisonnement OpenAI"),
-            ("/fast", a.s.fast, "Niveau Fast payant"),
-            ("/web", a.cfg.search, "Recherche web"),
-            ("/caffeinate", a.cfg.caffeinate, "Maintien en éveil pendant le travail"),
-        ],
-    )
-
-
-@command("warnings", "Système", "Voir les derniers avertissements de ce terminal", "errors", "[clear]")
+@command("warnings", "Système", "Voir les derniers avertissements de ce terminal", "", "[clear]")
 def warnings(a, arg, key):
     if arg == "clear":
         a.ui.warning_log.clear()

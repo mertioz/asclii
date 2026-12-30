@@ -17,6 +17,7 @@ HELP = """Démarrage
   asclii veille                         voir la floraison en plein écran
   asclii themes                         prévisualiser et composer une palette
   asclii login                          enregistrer la clé en saisie masquée
+  asclii keys vercel add                ajouter une clé de secours en saisie masquée
   asclii login vercel                   connecter DeepSeek via Vercel AI Gateway
   asclii -p vercel models               lister les modèles DeepSeek via Vercel
   asclii login deepseek                 connecter DeepSeek et choisir Flash
@@ -101,9 +102,7 @@ def parser():
     )
     p.add_argument("-r", "--resume", nargs="?", const="last", metavar="ID", help="reprendre une session")
     p.add_argument("--last", "--continue", action="store_true", help="dernière session du dossier")
-    p.add_argument(
-        "--effort", "--reasoning", "--variant", help="auto, low, medium, high, xhigh ou max selon le modèle"
-    )
+    p.add_argument("--effort", "--variant", help="effort selon le modèle · voir /effort")
     p.add_argument(
         "--persistent",
         "--persist",
@@ -179,7 +178,12 @@ def run(opt):
     if is_exec:
         words.pop(0)
         op = words[0].lower() if words else ""
-    if opt.with_api_key and op not in ("login", "connect", "auth", "/login", "/connect"):
+    if opt.with_api_key and op not in (
+        "login",
+        "connect",
+        "auth",
+        "/connect",
+    ):
         raise Problem("--with-api-key s’utilise avec asclii login uniquement.")
     if opt.quiet and opt.json:
         raise Problem("Choisis --quiet ou --json.")
@@ -240,7 +244,8 @@ def run(opt):
         opt.persistent = True
         opt.effort = None
     if opt.effort:
-        validate_effort(session.model, opt.effort)
+        if provider_for(session.model) != "vercel":
+            validate_effort(session.model, opt.effort)
         session.effort = opt.effort
         session.persistent = False
     if opt.persistent and opt.effort:
@@ -290,8 +295,8 @@ def run(opt):
     permission = {"read-only": "read", "workspace-write": "auto"}.get(permission, permission)
     app = App(store, ui, session, permission=permission)
     try:
-        if opt.model and app.client.provider == "vercel" and app.client.key:
-            app.client.check_model(session.model)
+        if (opt.model or opt.effort) and app.client.provider == "vercel":
+            validate_effort(session.model, session.effort, app.model_client(session.model))
         app.quick = opt.quick
         if opt.agent:
             session.agent = app.resolve_agent(opt.agent)
@@ -310,6 +315,7 @@ def run(opt):
             "login": "connect",
             "auth": "connect",
             "connect": "connect",
+            "keys": "keys",
             "logout": "logout",
             "doctor": "doctor",
             "update": "update",
@@ -323,7 +329,10 @@ def run(opt):
             "screensaver": "veille",
             "models": "models",
             "model": "model",
-            "agents": "agents",
+            "agents": "agent",
+            "agent": "agent",
+            "effort": "effort",
+            "variant": "variant",
             "sessions": "sessions",
             "status": "status",
             "init": "init",
@@ -339,7 +348,7 @@ def run(opt):
             "fork": "fork",
             "config": "config",
             "commands": "help",
-            "version": "about",
+            "version": "doctor",
             "plan": "plan",
             "profile": "profile",
             "providers": "provider",

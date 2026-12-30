@@ -9,10 +9,12 @@ import zipfile
 
 from .. import __version__
 from ..common import Problem, identifier, short_path, switch, timestamp
+from ..keyroute import KeyRoute
 from ..meter import PRICE_DATE, WINDOWS, dollars, limits, merged, model_name, precise_dollars
 from ..models import (
     CATALOG,
     DEEPSEEK,
+    EFFORTS,
     ENDPOINTS,
     MODELS,
     PROVIDERS,
@@ -41,17 +43,17 @@ GROUP = "Fournisseurs"
     "connect",
     GROUP,
     "Connecter OpenAI, DeepSeek ou Vercel AI Gateway en saisie masquée",
-    "login auth key",
+    "",
     "[openai | deepseek | vercel] [session | status | --stdin]",
 )
-def connect(a, arg, key):
+def connect(a, arg, key, *, append=False):
     parts = arg.lower().split()
     target = parts.pop(0) if parts and parts[0] in PROVIDERS else a.client.provider
     if parts == ["status"]:
         return profile(a, target, "profile")
     if parts not in ([], ["session"], ["--stdin"]):
         raise Problem("Ne colle pas la clé après la commande. Lance /connect puis attends le champ masqué.")
-    if target != a.client.provider:
+    if not append:
         a.idle()
     vault = a.store.vaults[target]
     name = PROVIDERS[target]
@@ -64,7 +66,7 @@ def connect(a, arg, key):
         detail = (
             "Cette session seulement."
             if temporary
-            else "Enregistrement dans le trousseau Linux. /connect vercel session pour cette session seulement."
+            else "Enregistrement dans le trousseau Linux."
             if vault.keyring
             else f"Enregistrement chiffré par Windows. /connect {target} session pour une connexion temporaire."
         )
@@ -88,6 +90,17 @@ def connect(a, arg, key):
         raise Problem("Clé trop courte ou contenant des espaces.")
     if token.startswith("vck_") and target != "vercel":
         raise Problem("Utilise /connect vercel pour une clé AI Gateway.")
+    before = vault.keys() if append else []
+    if (
+        not append
+        and not temporary
+        and len(vault.stored()) > 1
+        and token not in vault.stored()
+        and not a.ui.confirm("Remplacer la première clé enregistrée ? /keys add permet de la conserver.")
+    ):
+        return
+    if append and token in before:
+        raise Problem("Cette clé est déjà dans la liste.")
     trial = make_client(target, token, a.cfg, transport=a.client.transport)
     a.ui.busy("Validation de la clé · " + name)
     try:
@@ -102,11 +115,18 @@ def connect(a, arg, key):
             ):
                 raise
             models = []
+        if append:
+            vault.edit([*before, token], temporary=temporary)
+            a.refresh_keys(target)
+            label = "temporaire" if temporary else "enregistrée"
+            a.ui.ok(f"{name} · clé {len(before) + 1} {label} · {trial.usage_id}")
+            if target == "vercel":
+                a.ui.info(trial.access().label)
+            return
         vault.save(token, temporary)
+        a.refresh_keys(target)
         if target == "vercel":
             a.client_for(target).use_verified_access(trial)
-        else:
-            a.client_for(target).key = token
         a.select_provider(target, remember=not temporary)
         a.models_seen = sort_models(models, a.s.model, a.cfg.recent_models)
         a.ui.secret = token
@@ -131,17 +151,98 @@ def connect(a, arg, key):
 
 
 @command(
-    "logout", GROUP, "Oublier la clé du fournisseur choisi", "disconnect", "[openai | deepseek | vercel]"
+    "keys",
+    GROUP,
+    "Gérer les clés API par ordre de priorité",
+    "",
+    "[openai | deepseek | vercel] [list | add [session] | move N M | remove N | test]",
 )
+def keys(a, arg, key):
+    parts = arg.lower().split()
+    target = parts.pop(0) if parts and parts[0] in PROVIDERS else a.client.provider
+    vault = a.store.vaults[target]
+    values = vault.keys()
+    label = PROVIDERS[target]
+    client = a.client_for(target)
+    if not parts and a.ui.interactive:
+        actions = [
+            ("list", "Voir les priorités"),
+            ("add", "Ajouter une clé"),
+            ("add session", "Ajouter pour cette session"),
+        ]
+        if values:
+            actions += [("test", "Vérifier les catalogues sans génération"), ("remove", "Retirer une clé")]
+        if len(values) > 1:
+            actions.append(("move", "Modifier l’ordre"))
+        choice = a.ui.pick(f"Clés · {label}", actions)
+        if not choice:
+            return
+        parts = choice.split()
+    if parts in (["add"], ["add", "session"]):
+        return connect(a, " ".join([target, *parts[1:]]), "connect", append=True)
+    if not parts or parts in (["list"], ["test"]):
+        if not values:
+            a.ui.info(f"Aucune clé {label}. Utilise /keys {target} add.")
+            return
+        rows = []
+        for i, c in enumerate(client.chain, 1):
+            status = "—"
+            if parts == ["test"]:
+                try:
+                    ids, _ = catalog(c, a.store.home, verify=True)
+                    status = f"{len(ids)} modèles"
+                    if c.provider == "vercel":
+                        status += " · " + c.access().label
+                except Problem as ex:
+                    status = f"Échec {getattr(ex, 'status', 0) or 'réseau ou catalogue'}"
+            origin = vault.location(c.key)
+            rows.append((i, c.usage_id, origin, status))
+        a.ui.table((label + " · priorité", "Identifiant local", "Source", "Test"), rows, kind="keys")
+        return
+    if parts[0] not in ("move", "remove"):
+        raise Problem("Consulte /help keys. Saisis les clés uniquement dans le champ masqué.")
+    a.idle()
+    if len(parts) == 1 and a.ui.interactive and values:
+        menu = [(str(i), c.usage_id) for i, c in enumerate(client.chain, 1)]
+        source = a.ui.pick("Clé à déplacer" if parts[0] == "move" else "Clé à retirer", menu)
+        if not source:
+            return
+        parts.append(source)
+        if parts[0] == "move":
+            destination = a.ui.pick("Nouvelle position", menu)
+            if not destination:
+                return
+            parts.append(destination)
+    expected = 3 if parts[0] == "move" else 2
+    if len(parts) != expected or not all(
+        n.isdecimal() and len(n) < 10 and 1 <= int(n) <= len(values) for n in parts[1:]
+    ):
+        raise Problem("Utilise les positions de /keys list · /keys move N M ou /keys remove N.")
+    source = int(parts[1]) - 1
+    token = values.pop(source)
+    if parts[0] == "move":
+        values.insert(int(parts[2]) - 1, token)
+    elif not a.ui.confirm(f"Retirer la clé {source + 1} de {label} ?"):
+        return
+    vault.edit(values)
+    a.refresh_keys(target)
+    a.ui.ok(f"{label} · {len(values)} clé(s). Modèle et conversation conservés.")
+    if vault.has_overrides():
+        a.ui.info("Les priorités temporaires et les variables d’environnement valent pour ce processus.")
+
+
+@command("logout", GROUP, "Oublier la clé du fournisseur choisi", "", "[openai | deepseek | vercel]")
 def logout(a, arg, key):
     target = arg.lower() or a.client.provider
     if target not in PROVIDERS:
         raise Problem("Utilise /logout, /logout openai, /logout deepseek ou /logout vercel.")
     vault = a.store.vaults[target]
+    a.idle()
+    if len(vault.keys()) > 1 and not a.ui.confirm(f"Oublier toutes les clés {PROVIDERS[target]} ?"):
+        return
     vault.forget()
     if target in a.clients:
-        a.clients[target].key = ""
-        a.clients[target].rates.clear()
+        a.refresh_keys(target)
     if target == a.client.provider:
         a.models_seen = []
         a.ui.secret = ""
@@ -155,7 +256,7 @@ def logout(a, arg, key):
     "provider",
     GROUP,
     "Choisir OpenAI, DeepSeek ou Vercel AI Gateway",
-    "providers",
+    "",
     "[openai | deepseek | vercel]",
 )
 def provider(a, arg, key):
@@ -180,7 +281,7 @@ def provider(a, arg, key):
     "profile",
     GROUP,
     "Voir le fournisseur et la connexion",
-    "me whoami account",
+    "",
     "[openai | deepseek | vercel]",
 )
 def profile(a, arg, key):
@@ -205,7 +306,7 @@ def profile(a, arg, key):
     "teams",
     GROUP,
     "Choisir les en-têtes organisation et projet OpenAI",
-    "team org orgs project",
+    "project",
     "[org-id [proj_id] | reset]",
 )
 def teams(a, arg, key):
@@ -255,9 +356,22 @@ def list_models(a, *, show=False, all_models=False, cache=False, query="", force
             a.store.home, a.client.key, a.client.organization, a.client.project, a.client.provider
         )
         recent = cached.is_file() and 0 <= time.time() - cached.stat().st_mtime < 900
-        ids, source = catalog(
-            a.client, a.store.home, refresh=force or not (cache or recent), all_models=all_models
-        )
+        route = KeyRoute(a.client, a.ui)
+        while True:
+            try:
+                ids, source = catalog(
+                    route.current,
+                    a.store.home,
+                    refresh=(force or not (cache or recent))
+                    if not route.index
+                    else route.current.provider != "vercel",
+                    all_models=all_models,
+                    verify=bool(route.index and route.current.provider != "vercel"),
+                )
+                break
+            except APIError as exc:
+                if not route.advance(exc):
+                    raise
     finally:
         a.ui.stop_busy()
     ids = sort_models(ids, a.s.model, a.cfg.recent_models)
@@ -300,7 +414,7 @@ def model(a, arg, key):
         target = normalize(arg[5:], a.client.provider) if len(arg) > 5 else a.s.model
         a.ui.heading(target)
         a.ui.info(model_line(target))
-        a.ui.info("Efforts · " + "  ".join(efforts(target)))
+        a.ui.info("Efforts · " + "  ".join(efforts(target, a.client)))
         if provider_for(target) == "vercel":
             a.ui.info("https://vercel.com/ai-gateway/models/" + target.replace("vercel/", "deepseek/"))
         if target in DEEPSEEK:
@@ -311,17 +425,7 @@ def model(a, arg, key):
     a.idle()
     parts = arg.rsplit(maxsplit=1)
     variant = "auto"
-    if len(parts) == 2 and parts[-1] in (
-        "none",
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-        "auto",
-        "persistent",
-    ):
+    if len(parts) == 2 and parts[-1] in (*EFFORTS, "persistent"):
         arg, variant = parts
     name = normalize(arg, a.client.provider)
     if model_info(name).get("retired"):
@@ -348,33 +452,33 @@ def model(a, arg, key):
     "effort",
     GROUP,
     "Régler l’effort du modèle",
-    "reasoning variant variants think",
-    "[auto | none | minimal | low | medium | high | xhigh | max | persistent]",
+    "variant",
+    "[niveau]",
 )
 def effort(a, arg, key):
     a.idle()
-    options = list(efforts(a.s.model))
-    if is_astra(a.s.model):
-        options.append("persistent")
+    client = a.model_client(a.s.model)
+    options = efforts(a.s.model, client)
     if not arg:
-        arg = a.ui.pick(
-            "Effort de raisonnement",
-            [
-                (
-                    v,
-                    {"auto": "Réglage du modèle", "persistent": "24 h · facturation variable"}.get(
-                        v, "Effort fixe"
-                    ),
-                )
-                for v in options
-            ],
-            selected="persistent" if a.s.persistent else a.s.effort,
-        )
+        active = "persistent" if a.s.persistent else a.s.effort
+        if not a.ui.interactive or len(options) == 1:
+            a.ui.info(f"{a.s.model} · effort {active} · niveaux disponibles · {'  '.join(options)}")
+            return
+        descriptions = {
+            "auto": "Choix automatique",
+            "none": "Sans raisonnement",
+            "minimal": "Minimal",
+            "low": "Faible",
+            "medium": "Moyen",
+            "high": "Élevé",
+            "xhigh": "Très élevé",
+            "max": "Maximum",
+        }
+        arg = a.ui.pick(f"Effort · {a.s.model}", [(v, descriptions[v]) for v in options], selected=active)
         if not arg:
             return
-    if arg == "persistent":
-        return a.persistent()
-    validate_effort(a.s.model, arg)
+    arg = arg.lower()
+    validate_effort(a.s.model, arg, client)
     a.s.persistent = False
     a.s.effort = arg
     if a.s.model == a.cfg.model:
@@ -388,7 +492,7 @@ def effort(a, arg, key):
     "persistent",
     GROUP,
     "Activer le raisonnement Persistent natif d’Astra",
-    "persist",
+    "",
     "[on | off | status]",
 )
 def persistent(a, arg, key):
@@ -472,7 +576,7 @@ def vercel_rows(a, *, last=False):
     return rows
 
 
-@command("status", GROUP, "Afficher le contexte et les réglages de la session", "info")
+@command("status", GROUP, "Afficher le contexte et les réglages de la session", "")
 def status(a, arg, key):
     s = a.s
     a.ui.heading(s.name)
@@ -484,9 +588,15 @@ def status(a, arg, key):
             ("Git", a.branch or "hors dépôt"),
             ("Fournisseur", a.client.name),
             ("Clé", a.vault.source()),
+            ("Clés configurées", len(a.client.chain) if a.client.key else 0),
+            ("Dernière clé utilisée", s.last_key_id or "—"),
             ("Modèle sélectionné", s.model + " · " + model_line(s.model)),
             *vercel_rows(a),
             ("Agent", s.agent),
+            ("Exécution distante", "oui" if s.remote else "non"),
+            ("Synthèses OpenAI", "oui" if a.cfg.thinking else "non")
+            if a.client.provider == "openai"
+            else ("Efforts disponibles", " · ".join(efforts(s.model, a.client, local=True))),
             ("Autorisations", a.permission if a.toolbox().can_write else "lecture seule"),
             ("Raisonnement", "Persistent · 24 h" if s.persistent else s.effort),
             (
@@ -519,7 +629,7 @@ def status(a, arg, key):
     "eco",
     GROUP,
     "Réduire le contexte et l’effort automatique sans changer de modèle",
-    "economy",
+    "",
     "[on | off | status]",
 )
 def eco(a, arg, key):
@@ -545,7 +655,7 @@ def eco(a, arg, key):
     "window",
     GROUP,
     "Choisir une fenêtre différée OpenAI pour les tâches compatibles",
-    "delai",
+    "",
     "[soonest | 2h | 8h]",
 )
 def window(a, arg, key):
@@ -662,7 +772,7 @@ def key_usage(a, arg):
     "usage",
     GROUP,
     "Voir le coût indicatif, les tokens et les lectures et écritures du cache",
-    "cost stats tokens limits",
+    "cost",
     "[last | all | project | key [identifiant] | keys]",
 )
 def usage(a, arg, key):
@@ -771,7 +881,7 @@ def usage(a, arg, key):
     "update",
     "Système",
     "Vérifier ou installer la dernière version stable depuis GitHub",
-    "upgrade maj",
+    "",
     "[status | check | now | on | off]",
 )
 def update(a, arg, key):
@@ -843,7 +953,7 @@ def diagnostics(a):
     "doctor",
     "Système",
     "Vérifier l’installation ou tester l’accès au catalogue",
-    "about version debug-config",
+    "debug-config",
     "[online]",
 )
 def doctor(a, arg, key):

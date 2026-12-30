@@ -11,12 +11,8 @@ from . import command
 GROUP = "Agents"
 
 
-@command(
-    "agents", GROUP, "Choisir un profil ou lister les sessions d’agents", "modes", "[profil | sessions]"
-)
-def agents(a, arg, key):
-    if arg in ("chats", "sessions"):
-        return a.registry.execute(a, "/sessions all")
+@command("agent", GROUP, "Choisir un profil et lui confier une tâche", "", "[profil] [tâche]")
+def agent(a, arg, key):
     if not arg:
         rows = [
             (name, desc + " · " + ("édition" if write else "lecture seule"))
@@ -25,17 +21,8 @@ def agents(a, arg, key):
         arg = a.ui.pick("Agents", rows, selected=a.s.agent)
         if not arg:
             return
-    return agent(a, arg, "agent")
-
-
-@command("agent", GROUP, "Activer un agent et lui confier une tâche", "mode", "[profil] [tâche]")
-def agent(a, arg, key):
-    if not arg:
-        return agents(a, arg, key)
     a.idle()
     profile, task = split_first(arg)
-    if key == "mode" and profile == "persistent":
-        return a.registry.execute(a, "/persistent " + (task or "on"))
     a.s.agent = a.resolve_agent(profile)
     a.saved()
     a.ui.title(a.s)
@@ -48,7 +35,7 @@ def agent(a, arg, key):
     "quick",
     GROUP,
     "Poser une question isolée sans outils, historique ni consignes de projet",
-    "direct",
+    "",
     "question",
 )
 def quick(a, arg, key):
@@ -57,11 +44,11 @@ def quick(a, arg, key):
     return a.ask(arg, role="ask", quick=True)
 
 
-@command("plan", GROUP, "Planifier en lecture seule", "architect", "[objectif]")
-@command("code", GROUP, "Développer et vérifier les changements", "build act", "[objectif]")
-@command("ask", GROUP, "Poser une question sans modifier le projet", "chat explain", "[question]")
-@command("debug", GROUP, "Reproduire et corriger un problème", "fix", "[problème]")
-@command("test", GROUP, "Confier la validation à l’agent de tests", "tests", "[objectif]")
+@command("plan", GROUP, "Planifier en lecture seule", "", "[objectif]")
+@command("code", GROUP, "Développer et vérifier les changements", "", "[objectif]")
+@command("ask", GROUP, "Poser une question sans modifier le projet", "", "[question]")
+@command("debug", GROUP, "Reproduire et corriger un problème", "", "[problème]")
+@command("test", GROUP, "Confier la validation à l’agent de tests", "", "[objectif]")
 @command("explore", GROUP, "Explorer les fichiers et les dépendances en lecture seule", "", "[question]")
 @command("docs", GROUP, "Activer la rédaction de documentation", "", "[objectif]")
 @command("orchestrator", GROUP, "Coordonner le travail et proposer des délégations", "", "[objectif]")
@@ -69,9 +56,7 @@ def shortcut(a, arg, key):
     return agent(a, a.registry.canonical(key) + " " + arg, key)
 
 
-@command(
-    "spawn", GROUP, "Lancer un agent de lecture dans une nouvelle discussion", "delegate", "profil tâche"
-)
+@command("spawn", GROUP, "Lancer un agent de lecture dans une nouvelle discussion", "", "profil tâche")
 def spawn(a, arg, key):
     a.idle()
     role, task = split_first(arg)
@@ -96,7 +81,7 @@ def spawn(a, arg, key):
     "parallel",
     GROUP,
     "Lancer jusqu’à cinq analyses indépendantes en parallèle",
-    "swarm",
+    "",
     "agent1,agent2 tâche",
 )
 def parallel(a, arg, key):
@@ -104,7 +89,7 @@ def parallel(a, arg, key):
     return a.parallel(names.split(","), task)
 
 
-@command("subagents", GROUP, "Retrouver et ouvrir les agents lancés depuis ce fil", "children", "[id]")
+@command("subagents", GROUP, "Retrouver et ouvrir les agents lancés depuis ce fil", "", "[id]")
 def subagents(a, arg, key):
     parent = a.s.parent or a.s.id
     related = [
@@ -123,7 +108,7 @@ def subagents(a, arg, key):
         return a.registry.execute(a, "/resume " + target)
 
 
-@command("side", GROUP, "Poser une question dans une branche de lecture isolée", "btw", "[question]")
+@command("side", GROUP, "Poser une question dans une branche de lecture isolée", "", "[question]")
 def side(a, arg, key):
     a.idle()
     if not a.s.revision:
@@ -152,7 +137,7 @@ def side(a, arg, key):
     "goal",
     GROUP,
     "Démarrer un objectif suivi et le conserver entre les tours",
-    "objective",
+    "",
     "[objectif | status | pause | resume | done | clear]",
 )
 def goal(a, arg, key):
@@ -182,9 +167,7 @@ def goal(a, arg, key):
         )
 
 
-@command(
-    "background", GROUP, "Envoyer une tâche OpenAI et détacher le suivi", "detach", "[2h | 8h] demande"
-)
+@command("background", GROUP, "Envoyer une tâche OpenAI et détacher le suivi", "", "[2h | 8h] demande")
 def background(a, arg, key):
     a.openai_only()
     if not arg:
@@ -254,7 +237,7 @@ def review(a, arg, key):
     "web",
     GROUP,
     "Activer la recherche web ou lancer une recherche ponctuelle",
-    "search-web",
+    "",
     "[on | off | demande]",
 )
 def web(a, arg, key):

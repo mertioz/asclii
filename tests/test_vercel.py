@@ -24,7 +24,11 @@ KEY = "vck_dummy_1234567890123456789"
 LIST = {
     "request_context_availability": {"http": {"status": "available"}},
     "data": [
-        {"id": name, "model_eligibility": {"status": "eligible", "evaluated_runtime": "http"}}
+        {
+            "id": name,
+            "reasoning_options": [{"type": "effort", "values": ["none", "low", "high", "max"]}],
+            "model_eligibility": {"status": "eligible", "evaluated_runtime": "http"},
+        }
         for name in [
             "deepseek/deepseek-v4-pro",
             "openai/gpt-other",
@@ -198,6 +202,7 @@ def test_cli_vercel(env, monkeypatch, capsys):
 def annotated(model, status="eligible", reason=None):
     return {
         "id": model.replace("vercel/", "deepseek/"),
+        "reasoning_options": [{"type": "effort", "values": ["none", "low", "high", "max"]}],
         "model_eligibility": {"evaluated_runtime": "http", "status": status, "reason": reason},
     }
 

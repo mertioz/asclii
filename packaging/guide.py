@@ -53,7 +53,7 @@ def reference():
         [
             "## Compatibilité",
             "",
-            "Les noms s’appuient sur les références [Codex CLI](https://learn.chatgpt.com/docs/developer-commands#built-in-slash-commands) et [Kilo CLI](https://kilo.ai/docs/code-with-ai/platforms/cli). Le test d’inventaire compare les commandes et les alias au relevé du 15 décembre 2026.",
+            "Le registre est testé contre l’inventaire ASCLII. Pour retrouver les anciennes commandes, consulte les [correspondances de la version 1.5](migration-commandes.md).",
             "",
             "Les commandes qui dépendent d’un service externe ont une portée propre à ASCLII. Le [guide d’utilisation](../README.md) précise ces différences.",
             "",

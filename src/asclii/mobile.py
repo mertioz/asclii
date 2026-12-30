@@ -135,6 +135,7 @@ def state(app):
     return {
         "model": s.model,
         "agent": s.agent,
+        "effort": "persistent" if s.persistent else s.effort,
         "provider": app.client.name,
         "connected": bool(app.client.key),
         "permission": app.permission,
@@ -238,15 +239,13 @@ def serve(stream, transport, *, home=None, root=None):
                         raise Problem("Le fil a changé sur le PC. Vérifie-le avant de renvoyer ta demande.")
                 if text in (
                     "/veille",
-                    "/idle",
-                    "/screensaver",
                     "/demo",
                     "/animations demo",
                     "/animations veille",
                 ):
                     link.send("demo")
                     continue
-                if text in ("/animations", "/motion", "/animation"):
+                if text in ("/animations",):
                     from .motion import OBJECTS, PHASES
 
                     phase = ui.pick("Phase", list(PHASES.items()))
@@ -255,10 +254,7 @@ def serve(stream, transport, *, home=None, root=None):
                         if name:
                             app.execute(f"/animations {phase} {name}")
                     continue
-                if (
-                    text.split(maxsplit=1)[0].lower() in ("/connect", "/login", "/auth", "/key")
-                    and "--stdin" in text.split()
-                ):
+                if text.split(maxsplit=1)[0].lower() in ("/connect",) and "--stdin" in text.split():
                     raise Problem("Utilise le champ masqué de /connect sur le téléphone.")
                 app.execute(text)
                 if old is not app.s or len(app.s.turns) < previous_turns or text in ("/undo", "/redo"):

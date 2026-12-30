@@ -28,7 +28,7 @@ public final class MainActivity extends Activity implements Link.Listener {
     private JSONArray commands = new JSONArray();
     private LinearLayout root, feed, composer;
     private FrameLayout body;
-    private TextView heading, status, folder, model, agent, progress, stream;
+    private TextView heading, status, folder, model, effort, agent, progress, stream;
     private EditText input;
     private ScrollView scroll;
     private Bloom bloom;
@@ -161,10 +161,16 @@ public final class MainActivity extends Activity implements Link.Listener {
         folder.setTypeface(Typeface.MONOSPACE);
         folder.setOnClickListener(v -> changeFolder());
         project.addView(folder, lp(0, 40, 1));
+        effort = label("auto", 13, DIM);
+        effort.setTypeface(Typeface.MONOSPACE);
+        effort.setContentDescription("Effort de raisonnement");
+        pad(effort, 8, 0);
+        effort.setOnClickListener(v -> command("/effort"));
+        project.addView(effort, lp(WRAP, 40, 0));
         agent = label("code", 13, DIM);
         agent.setTypeface(Typeface.MONOSPACE);
         pad(agent, 8, 0);
-        agent.setOnClickListener(v -> command("/agents"));
+        agent.setOnClickListener(v -> command("/agent"));
         project.addView(agent, lp(WRAP, 40, 0));
         root.addView(project, lp(MATCH, 40, 0));
 
@@ -216,7 +222,7 @@ public final class MainActivity extends Activity implements Link.Listener {
     void update() {
         boolean enabled = online && !busy;
         send.setBackground(shape(enabled && input.length() > 0 ? accent : 0xff5d535c, 30));
-        for (View v : new View[] {send, plus, history, model, agent}) v.setEnabled(enabled);
+        for (View v : new View[] {send, plus, history, model, agent, effort}) v.setEnabled(enabled);
         send.setAlpha(enabled ? 1f : .6f);
         bloom.setAlpha(preview || feed.getChildCount() == 0 ? 1f : .11f);
         if (!preview)
@@ -368,6 +374,7 @@ public final class MainActivity extends Activity implements Link.Listener {
         status.setTextColor(0xff91ccb2);
         folder.setText(obj.optString("folder"));
         folder.setContentDescription(obj.optString("cwd"));
+        effort.setText(obj.optString("effort", "auto") + " ⌄");
         agent.setText(obj.optString("agent") + " ⌄");
         model.setText(obj.optString("model")
                           .replace("vercel/", "")
@@ -537,14 +544,15 @@ public final class MainActivity extends Activity implements Link.Listener {
     }
     void settings() {
         String[] channels = {"Automatique", "Wi-Fi uniquement", "Relais uniquement"};
-        String[][] options = {{"Fournisseur", "/provider"}, {"Modèle", "/models"},
+        String[][] options = {{"Fournisseur", "/provider"}, {"Clés API", "/keys"}, {"Modèle", "/models"},
             {"Changer de dossier", "/cd"}, {"Consommation", "/usage key"}, {"Autorisations", "/permissions"},
             {"État de la session", "/status"}, {"Connexion", channels[mode]}, {"Reconnexion", ""},
             {"Quitter", ""}};
         choose("ASCLII", options, "", i -> {
             if (i < 0)
                 return;
-            if (i == 6) {
+            String action = options[i][1];
+            if (action.equals(channels[mode])) {
                 choose("Connexion",
                     new String[][] {{"Automatique", "Wi-Fi puis relais"},
                         {"Wi-Fi uniquement", "Liaison locale directe"},
@@ -560,16 +568,16 @@ public final class MainActivity extends Activity implements Link.Listener {
                         else
                             reconnect();
                     });
-            } else if (i == 7)
+            } else if (options[i][0].equals("Reconnexion"))
                 reconnect();
-            else if (i == 8)
+            else if (options[i][0].equals("Quitter"))
                 finish();
             else if (!online || busy)
                 Toast.makeText(this, "Attends la connexion au PC", Toast.LENGTH_SHORT).show();
-            else if (i == 2)
+            else if (action.equals("/cd"))
                 changeFolder();
             else
-                command(options[i][1]);
+                command(action);
         });
     }
     void commands() {

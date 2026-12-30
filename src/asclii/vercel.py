@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from .common import Problem, redact
-from .models import VERCEL_FLASH
+from .models import EFFORTS, VERCEL_FLASH
 
 # En cas de portée incertaine, limiter le choix aux variantes documentées du pass.
 # https://vercel.com/docs/ai-gateway/token-pass/models-and-routing
@@ -28,6 +28,7 @@ class Access:
     scope: str
     ids: tuple[str, ...]
     subscription: bool
+    levels: dict[str, tuple[str, ...]]
 
     @property
     def label(self):
@@ -53,7 +54,17 @@ class Access:
             or not isinstance(cached["subscription"], bool)
         ):
             raise ValueError("Cache Vercel invalide")
-        return cls(scope, tuple(ids), cached["subscription"])
+        levels = cached["levels"]
+        if (
+            not isinstance(levels, dict)
+            or set(levels) != set(ids)
+            or any(
+                not isinstance(values, list) or any(v not in EFFORTS[1:] for v in values)
+                for values in levels.values()
+            )
+        ):
+            raise ValueError("Efforts Vercel invalides")
+        return cls(scope, tuple(ids), cached["subscription"], {k: tuple(v) for k, v in levels.items()})
 
     @classmethod
     def parse(cls, payload, credits):
@@ -63,6 +74,7 @@ class Access:
             raise Problem("Vercel ne confirme pas la disponibilité HTTP. Réessaie /models refresh.")
         scoped = False
         ids = set()
+        levels = {}
         for row in payload["data"]:
             eligibility = mapping(mapping(row).get("model_eligibility"))
             if eligibility.get("reason") == "token_pass_key_scope":
@@ -71,13 +83,26 @@ class Access:
                 continue
             name = row.get("id")
             if isinstance(name, str) and re.fullmatch(r"deepseek/deepseek-[a-z0-9][a-z0-9.-]{0,150}", name):
-                ids.add(name.replace("deepseek/", "vercel/", 1))
+                model = name.replace("deepseek/", "vercel/", 1)
+                ids.add(model)
+                # supported_parameters décrit la fonction, reasoning_options les valeurs.
+                controls = row.get("reasoning_options")
+                values = set()
+                for control in controls if isinstance(controls, list) else []:
+                    if mapping(control).get("type") == "effort" and isinstance(control.get("values"), list):
+                        values.update(v for v in control["values"] if isinstance(v, str))
+                levels[model] = tuple(v for v in EFFORTS[1:] if v in values)
         scope = "token-pass" if scoped else "standard" if ids - PASS_MODELS else "unknown"
         if scope != "standard":
             ids &= PASS_MODELS
         if not ids:
             raise Problem(f"{SCOPE_LABELS[scope]} · aucun modèle DeepSeek autorisé par Vercel.")
-        return cls(scope, tuple(sorted(ids)), isinstance(credits.get("token_pass"), dict))
+        return cls(
+            scope,
+            tuple(sorted(ids)),
+            isinstance(credits.get("token_pass"), dict),
+            {k: levels[k] for k in sorted(ids)},
+        )
 
 
 def nanodollars(value):

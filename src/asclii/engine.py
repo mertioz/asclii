@@ -30,6 +30,7 @@ from .efficiency import (
     supports_compaction,
     text_bytes_of,
 )
+from .keyroute import KeyRoute
 from .meter import WINDOWS, guard, model_name
 from .models import efforts, model_info, normalize, provider_for, validate_effort
 from .processes import shell_exe
@@ -150,7 +151,7 @@ def input_for(text: str, attachments: list[dict], chat: bool):
 class Engine:
     def __init__(self, store: Store, client: ResponsesClient, ui, box: Toolbox, extensions):
         self.store = store
-        self.client = client
+        self.primary = self.client = client
         self.ui = ui
         self.box = box
         self.ws = box.ws
@@ -256,7 +257,7 @@ class Engine:
             and effort == "auto"
             and (opts.economy or small)
             and (modern(s.model) or info.get("reasoning"))
-            and "low" in efforts(s.model)
+            and "low" in efforts(s.model, self.client, local=True)
         ):
             effort = "low"
         options = {
@@ -402,8 +403,8 @@ class Engine:
         guard(s, s.model, fast=s.fast)
         agent = agent or s.agent
         normalize(s.model)
-        if not s.persistent:
-            validate_effort(s.model, s.effort)
+        self.client = KeyRoute(self.primary, self.ui).prepare(s.model, "auto" if s.persistent else s.effort)
+        self.box.secret = self.client.key
         spec = self.prepare(
             s,
             text,
@@ -415,8 +416,6 @@ class Engine:
             window=window,
             quick=quick,
         )
-        if self.client.provider == "vercel":
-            self.client.check_model(s.model)
         if spec["history_condensed"] > s.compacted:
             self.ui.info(
                 f"Contexte · {spec['history_condensed']} anciens tours condensés localement. /timeline conserve les messages."
@@ -457,6 +456,7 @@ class Engine:
             tools=p["tools"],
             options=p["options"],
             previous=p.get("previous", ""),
+            client=self.client,
         )
         return self.client.response(body, self.ui.delta)
 
@@ -468,11 +468,14 @@ class Engine:
         p = s.pending
         if not p:
             raise Problem("Aucune tâche à reprendre.")
-        if (
-            p["account"] != account_signature(self.client)
-            or provider_for(p["model"]) != self.client.provider
-        ):
-            raise Problem("Reprends la connexion et le projet d’origine pour continuer ce tour.")
+        route = KeyRoute(self.primary, self.ui)
+        self.client = route.resume(account_signature, p["account"])
+        if p.pop("exhausted", False) and p["stage"] == "send" and not p.get("previous"):
+            route.index = 0
+            self.client = route.current
+        if provider_for(p["model"]) != self.client.provider:
+            raise Problem("Le fournisseur du tour ne correspond pas à la session.")
+        self.box.secret = self.client.key
         self.box.observed = {Path(k): v for k, v in p.get("observed", {}).items()}
         if p.get("stage") == "submitting":
             if not self.ui.confirm(
@@ -489,14 +492,35 @@ class Engine:
                         raise Problem(
                             f"Pause après {self.cfg.max_steps} appels. /continue pour poursuivre avec le même contexte."
                         )
-                    if self.client.provider == "vercel":
-                        self.client.check_model(p["model"])
+                    effort = p["options"].get("effort", "auto")
+                    if not p.get("previous"):
+                        self.client = route.prepare(p["model"], effort)
+                        self.box.secret = self.client.key
+                        p["account"] = account_signature(self.client)
+                    else:
+                        validate_effort(p["model"], effort, self.client)
                     p["stage"] = "submitting"
                     self.store.save(s)
                     self.ui.busy(f"{p['model']}  ·  étape {p['count'] + 1}", phase="think")
                     try:
                         result = self._submit(p)
                     except APIError as err:
+                        if err.key_rejected and not p.get("previous") and len(route.clients) > 1:
+                            # L’envoi a été refusé avant traitement. La liste des entrées
+                            # contient déjà les résultats des outils. Ne rien reconstruire.
+                            p["stage"] = "send"
+                            self.store.save(s)
+                            if route.advance(err, p["model"], effort):
+                                self.client = route.current
+                                self.box.secret = self.client.key
+                                p["account"] = account_signature(self.client)
+                                continue
+                            p["exhausted"] = True
+                            self.store.save(s)
+                            raise Problem(
+                                f"Aucune autre clé compatible ({self.client.name} {err.status}). "
+                                "Le tour est conservé. Ajoute une clé avec /keys add puis /continue."
+                            ) from err
                         # Seul un rejet explicite de l'identifiant justifie de réenvoyer
                         # le contexte. Un délai réseau peut, lui, cacher une réussite.
                         if (

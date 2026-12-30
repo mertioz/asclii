@@ -79,9 +79,14 @@ class Vault:
             raise Problem("Fournisseur inconnu.")
         self.path = home / (provider + ".dpapi")
         self.env = "AI_GATEWAY_API_KEY" if provider == "vercel" else provider.upper() + "_API_KEY"
-        self.keyring = sys.platform == "linux" and provider == "vercel"
+        self.provider = provider
+        self.keyring = sys.platform == "linux"
         self.marker = home / (provider + ".keyring")
         self.override = None
+        self._stored = None
+        self._temporary = []
+        self._order = []
+        self._stamp = None
 
     @property
     def can_save(self):
@@ -90,13 +95,13 @@ class Vault:
     def _secret(self, operation, value=""):
         args = ["/usr/bin/secret-tool", operation]
         if operation == "store":
-            args.append("--label=ASCLII · Vercel AI Gateway")
+            args.append("--label=ASCLII · " + self.provider)
         args.extend(
             [
                 "application",
                 "asclii",
                 "provider",
-                "vercel",
+                self.provider,
                 "profile",
                 fingerprint(os.fsencode(self.marker.resolve())),
             ]
@@ -106,42 +111,136 @@ class Vault:
                 args, input=value.encode(), capture_output=True, timeout=45, env=new_child_env(), check=True
             )
         except (OSError, subprocess.SubprocessError) as exc:
-            raise Problem("Trousseau Linux indisponible. Essaie /connect vercel session.") from exc
+            raise Problem(
+                f"Trousseau Linux indisponible. Essaie /connect {self.provider} session."
+            ) from exc
         return result.stdout.decode().strip()
 
+    def stamp(self):
+        target = self.marker if self.keyring else self.path
+        try:
+            # Le marqueur ne contient aucun secret. Deux mises à jour successives
+            # peuvent avoir le même horodatage sur un volume amovible.
+            if self.keyring:
+                return target.read_bytes()
+            return fingerprint(target.read_bytes())
+        except FileNotFoundError:
+            return None
+
+    def stored(self):
+        stamp = self.stamp()
+        if self._stored is None or self._stamp != stamp:
+            raw = ""
+            if self.keyring and stamp is not None:
+                raw = self._secret("lookup")
+            elif os.name == "nt" and stamp is not None:
+                raw = _dpapi(self.path.read_bytes(), True).decode()
+            # Les coffres créés avant 1.5 contiennent la clé seule.
+            if raw.startswith("asclii:keys:1\n"):
+                values = raw.splitlines()[1:]
+            else:
+                values = [raw] if raw else []
+            if not all(
+                value and value.isascii() and all(33 <= ord(c) <= 126 for c in value) for value in values
+            ):
+                raise Problem("Coffre de clés invalide.")
+            self._stored = list(dict.fromkeys(values))
+            self._stamp = stamp
+            self._order = []
+        return self._stored.copy()
+
+    def keys(self):
+        if self.override == "":
+            return []
+        values = self.stored()
+        env = os.getenv(self.env, "").strip()
+        ordered = dict.fromkeys(k for k in [*self._temporary, env, *values] if k)
+        return list(dict.fromkeys([*(k for k in self._order if k in ordered), *ordered]))
+
     def get(self) -> str:
-        if self.override is not None:
-            return self.override
-        key = os.getenv(self.env, "").strip()
-        if not key and self.keyring and self.marker.is_file():
-            return self._secret("lookup")
-        if not key and self.path.is_file() and os.name == "nt":
-            key = _dpapi(self.path.read_bytes(), True).decode()
-        return key
+        return next(iter(self.keys()), "")
+
+    def location(self, key):
+        if key in self._temporary:
+            return "session"
+        if key == os.getenv(self.env, "").strip():
+            return self.env
+        return "trousseau Linux" if self.keyring else "coffre Windows"
+
+    def has_overrides(self):
+        return bool(self._temporary or os.getenv(self.env, "").strip())
 
     def source(self) -> str:
-        if self.override is not None:
-            return "connexion locale" if self.override else "déconnecté"
-        if os.getenv(self.env, "").strip():
+        if self.override == "":
+            return "déconnecté"
+        if self._temporary and self.get() in self._temporary:
+            return "session"
+        if os.getenv(self.env, "").strip() and self.get() == os.getenv(self.env).strip():
             return self.env
         if self.keyring and self.marker.is_file():
             return "trousseau Linux"
         return "coffre Windows" if os.name == "nt" and self.path.is_file() else "déconnecté"
 
-    def save(self, key: str, temporary: bool = False):
-        if not temporary and self.keyring:
-            self._secret("store", key)
-            atomic_write(self.marker, b"secret-service\n")
-        elif not temporary:
-            atomic_write(self.path, _dpapi(key.encode()))
-        self.override = key
+    def _write(self, values):
+        from .updates import _lock
+
+        values = list(dict.fromkeys(values))
+        with _lock(self.path.with_suffix(".vault.lock")):
+            if self._stamp != self.stamp():
+                raise Problem("Le coffre a changé dans un autre terminal. Relis /keys list.")
+            if values:
+                raw = values[0] if len(values) == 1 else "asclii:keys:1\n" + "\n".join(values)
+                if self.keyring:
+                    self._secret("store", raw)
+                    atomic_write(self.marker, b"secret-service " + uuid.uuid4().hex.encode() + b"\n")
+                else:
+                    atomic_write(self.path, _dpapi(raw.encode()))
+            elif self.keyring and self.marker.is_file():
+                self._secret("clear")
+                self.marker.unlink()
+            elif os.name == "nt":
+                self.path.unlink(missing_ok=True)
+            self._stored = values
+            self._stamp = self.stamp()
+
+    def save(self, key, temporary=False):
+        if not key or not key.isascii() or any(not 33 <= ord(c) <= 126 for c in key):
+            raise Problem("Clé invalide.")
+        if temporary:
+            self._temporary = [key]
+        else:
+            stored = self.stored()
+            self._write([key, *(stored if key in stored else stored[1:])])
+            self._temporary = []
+        self.override = None
+        self._order = [key]
+
+    def edit(self, ordered, *, temporary=False):
+        """Conserver l’ordre sans écrire une clé d’environnement ou de session sur disque."""
+        if self._stored is not None and self._stamp != self.stamp():
+            raise Problem("Le coffre a changé dans un autre terminal. Relis /keys list.")
+        old = self.stored()
+        env = os.getenv(self.env, "").strip()
+        present = self.keys()
+        if len(set(ordered)) != len(ordered) or any(
+            not k or not k.isascii() or any(not 33 <= ord(c) <= 126 for c in k) for k in ordered
+        ):
+            raise Problem("Clé invalide ou déjà enregistrée.")
+        if env and env in present and env not in ordered:
+            raise Problem(f"Retire {self.env} de ton environnement pour supprimer cette clé.")
+        temp = [k for k in ordered if k in self._temporary or (temporary and k not in present)]
+        persist = [k for k in ordered if k in old or (k != env and k not in temp)]
+        if persist != old:
+            self._write(persist)
+        self._temporary = temp
+        self.override = None
+        self._order = list(ordered)
 
     def forget(self):
-        if self.keyring and self.marker.is_file():
-            self._secret("clear")
-            self.marker.unlink()
-        if os.name == "nt":
-            self.path.unlink(missing_ok=True)
+        self._stamp = self.stamp()
+        self._write([])
+        self._order = []
+        self._temporary = []
         self.override = ""
 
 
@@ -264,6 +363,7 @@ class Session:
     caps: dict = field(default_factory=dict)
     last_usage: dict = field(default_factory=dict)
     usage_by_key: dict = field(default_factory=dict)
+    last_key_id: str = ""
     savings: dict = field(default_factory=dict)
     completion_window: str = "soonest"
     progress: str = ""
@@ -298,6 +398,7 @@ class Session:
         if reported_cost is not None:
             delta.update(nanousd=reported_cost, unpriced=0, reported_prices=1)
         if key_id:
+            self.last_key_id = key_id
             add_usage(self.usage_by_key.setdefault(key_id, {}), delta)
         self.last_usage = delta
         add_usage(self.usage, delta)

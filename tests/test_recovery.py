@@ -156,11 +156,11 @@ def test_side_usage_persists_in_root(env, app):
 
 
 def test_sandbox_blocks_edits_and_mcp(env, app):
-    app.execute("/setup-default-sandbox on")
+    app.execute("/permissions default read")
     assert not app.toolbox().can_write and app.cfg.read_only
     with pytest.raises(Problem):
         app.execute("/init")
     with pytest.raises(Problem):
         app.execute("/shell Write-Output ok")
-    app.execute("/setup-default-sandbox off")
+    app.execute("/permissions default ask")
     assert app.toolbox().can_write

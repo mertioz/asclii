@@ -100,7 +100,7 @@ def test_cli_bad_flags(cli):
 
 
 def test_cli_piped_session(cli, capsys):
-    assert cli("--plain", stdin="/agents\n/model astra\n/variant max\n/persistent on\n/status\n/q\n") == 0
+    assert cli("--plain", stdin="/agent\n/model astra\n/variant max\n/persistent on\n/status\n/q\n") == 0
     result = capsys.readouterr().out
     assert "Persistent" in result and "orchestrator" in result
     assert cli(stdin="/wrongcommand\n") == 1

@@ -14,7 +14,7 @@ def cursor(turns):
     "checkpoint",
     "Sessions",
     "Poser un repère avant une série d’éditions",
-    "checkpoints",
+    "",
     "[nom | list | remove nom]",
 )
 def checkpoint(a, arg, key):
@@ -57,7 +57,7 @@ def restore(a, arg, key):
             return
     point = a.s.checkpoints.get(arg)
     if not point:
-        raise Problem("Repère absent. Consulte /checkpoints.")
+        raise Problem("Repère absent. Consulte /checkpoint.")
     n = point["count"]
     if n > len(a.s.turns) or point["digest"] != cursor(a.s.turns[:n])["digest"]:
         raise Problem("Le fil a divergé depuis ce repère. Aucun fichier modifié.")
@@ -88,7 +88,7 @@ def restore(a, arg, key):
     a.ui.ok("Repère restauré. /redo rétablit un tour à la fois.")
 
 
-@command("todos", "Agents", "Retrouver le dernier plan présenté par l’agent", "todo tasks progress")
+@command("todos", "Agents", "Retrouver le dernier plan présenté par l’agent", "")
 def progress(a, arg, key):
     if a.s.goal:
         a.ui.info("Objectif · " + a.s.goal)
@@ -106,7 +106,7 @@ def progress(a, arg, key):
     "budget",
     "Fournisseurs",
     "Régler les pauses par appels, tokens et coût estimé de cette session",
-    "max-steps",
+    "",
     "[nombre | tokens N | usd montant | off]",
 )
 def budget(a, arg, key):
@@ -132,9 +132,7 @@ def budget(a, arg, key):
         a.ui.info("Aucun seuil monétaire ou de tokens. Exemple  /budget usd 0.50")
 
 
-@command(
-    "retry", "Sessions", "Reprendre un tour ou répéter la dernière demande sans pièces jointes", "again"
-)
+@command("retry", "Sessions", "Reprendre un tour ou répéter la dernière demande sans pièces jointes", "")
 def retry(a, arg, key):
     if a.s.pending:
         return a.ask(resume=True)

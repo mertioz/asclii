@@ -39,11 +39,11 @@ def app(env):
     client.close()
 
 
-def test_official_inventory():
+def test_command_inventory():
     expected = json.loads(Path(__file__).with_name("slash_reference.json").read_text())
     registry = load_commands()
-    for product, names in expected.items():
-        assert not set(names) - registry.lookup.keys(), product
+    assert sorted(registry.commands) == expected["commands"]
+    assert {k: v.name for k, v in registry.lookup.items() if k != v.name} == expected["aliases"]
     assert all(c.help and callable(c.fn) for c in registry.commands.values())
 
 
@@ -72,7 +72,7 @@ def test_autocomplete(app):
 
 def test_commands_local_workflow(app, env):
     for line in (
-        "/about",
+        "/doctor",
         "/doctor",
         "/profile",
         "/permissions",
@@ -100,13 +100,13 @@ def test_commands_local_workflow(app, env):
         "/raw on",
         "/vim on",
         "/privacy on",
-        "/memories add Mon test",
+        "/memory add Mon test",
         "/presets add bilan /status",
         "/bilan",
         "/hooks add before Write-Output OK",
         "/reload",
-        "/experimental",
-        "/settings",
+        "/config reasoning_summary on",
+        "/config",
         "/model sol high",
         "/fast on",
         "/agent debug",
@@ -148,13 +148,13 @@ def test_model_catalog_change_and_options(app, env):
     with pytest.raises(Problem):
         app.execute("/persistent on")
     app.execute("/model astra persistent")
-    app.execute("/reasoning high")
+    app.execute("/effort high")
     assert app.s.effort == "high" and not app.s.persistent
-    app.execute("/org org-test proj_X")
+    app.execute("/teams org-test proj_X")
     assert app.client.project == "proj_X"
     app.execute("/teams reset")
     with pytest.raises(Problem):
-        app.execute("/login sk-xx-do-not-enter-in-arguments")
+        app.execute("/connect sk-xx-do-not-enter-in-arguments")
     app.execute("/logout")
     assert not app.client.key
 
@@ -192,7 +192,7 @@ def test_interactive_flow_with_file_and_undo(app, env, monkeypatch):
             complete("Vérifié"),
         ]
     )
-    app.execute("/remember format court")
+    app.execute("/memory add format court")
     app.execute("/mention a.md")
     app.execute("Crée la note @a.md")
     body = json.loads(env.requests[0].content)
@@ -252,7 +252,7 @@ def test_agents_and_forks(app, env):
     )
     app.execute("première question")
     parent = app.s
-    answer = app.execute("/btw question de côté")
+    answer = app.execute("/side question de côté")
     assert answer == "à part" and len(parent.turns) == 1
     assert app.execute("/spawn explore teste") == "avis 1"
     result = app.execute("/parallel plan,review vérifie cette demande")

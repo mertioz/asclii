@@ -8,6 +8,7 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
+from asclii.commands import load_commands
 from asclii.mobile import Channel, serve
 from asclii.provider import OpenAI
 from asclii.state import Session
@@ -33,7 +34,9 @@ def phone(env):
     try:
         ui = Channel(phone)
         packet = ui.recv()
-        assert packet["type"] == "hello" and len(packet["commands"]) >= 118
+        assert packet["type"] == "hello" and {c[0] for c in packet["commands"]} == set(
+            load_commands().commands
+        )
         assert packet["transport"] == "Wi-Fi"
         yield ui
     finally:
@@ -164,7 +167,7 @@ def test_mobile_command_aliases_and_model_choice(env):
         choice = next(i for i, row in enumerate(menu["items"]) if row[0] == "gpt-6.2-sol")
         ui.send("reply", nonce=menu["nonce"], value=str(choice))
         assert receive(ui)[-2]["model"] == "gpt-6.2-sol"
-        ui.send("run", text="/whoami")
+        ui.send("run", text="/profile")
         assert "OpenAI" in str(receive(ui))
         ui.send("run", text="/connect --stdin")
         assert "champ masqué" in str(receive(ui))

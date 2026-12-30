@@ -43,11 +43,12 @@ class Registry:
     def suggestions(self, app, term):
         priority = [
             "connect",
-            "themes",
+            "theme",
             "animations",
             "model",
             "help",
-            "agents",
+            "agent",
+            "effort",
             "persistent",
             "plan",
             "review",
@@ -62,8 +63,17 @@ class Registry:
         extra = dict.fromkeys(app.ext.commands, "Commande du projet")
         extra.update(dict.fromkeys(app.cfg.presets, "Préréglage"))
         entries = [(key, self.lookup[key].help) for key in ordered]
+        # Une seule ligne par action, même quand son alias correspond au filtre.
         if term:
-            entries.extend((key, item.help) for key, item in self.lookup.items() if key not in ordered)
+            entries = [
+                (
+                    next((k for k in self.commands[key].aliases if k.startswith(term)), key)
+                    if not key.startswith(term)
+                    else key,
+                    description,
+                )
+                for key, description in entries
+            ]
         entries.extend((k, v) for k, v in extra.items() if k not in self.lookup)
         for k, v in entries:
             if k.startswith(term):

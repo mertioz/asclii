@@ -17,6 +17,7 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 from .common import Problem, atomic_write, json_string, redact, safe_text, timestamp
+from .keyroute import KeyRoute
 from .models import model_info, normalize
 
 
@@ -255,6 +256,7 @@ def exchange(client, model, *, text="", pcm=b"", voice=False, language="fr", on_
 def dispatch(a, model, text, *, pcm=None, voice=False, language="fr"):
     a.idle()
     a.client.require_key()
+    route = KeyRoute(a.client, a.ui)
     from .meter import guard
 
     guard(a.s, model)
@@ -273,13 +275,13 @@ def dispatch(a, model, text, *, pcm=None, voice=False, language="fr"):
             body = {"model": model, "prompt": text}
             if model.startswith("dall-e"):
                 body["response_format"] = "b64_json"
-            res = a.client.request("POST", "images/generations", json=body)
+            res = route.request("POST", "images/generations", json=body)
             blob = base64.b64decode(res["data"][0]["b64_json"], validate=True)
             ext = "jpg" if blob.startswith(b"\xff\xd8") else "webp" if blob.startswith(b"RIFF") else "png"
             answer = "Image enregistrée · " + save_output(a, ext, blob)
             usage = res.get("usage")
         elif api == "speech_generation":
-            raw = a.client.request(
+            raw = route.request(
                 "POST",
                 "audio/speech",
                 binary=True,
@@ -288,12 +290,12 @@ def dispatch(a, model, text, *, pcm=None, voice=False, language="fr"):
             answer = "Voix de synthèse · " + save_output(a, "wav", raw)
         elif api == "transcription":
             if pcm:
-                answer, usage = transcribe(a.client, model, "dictee.wav", make_wav(pcm))
+                answer, usage = transcribe(route, model, "dictee.wav", make_wav(pcm))
             else:
                 path = sound_file(a, text)
-                answer, usage = transcribe(a.client, model, path.name, path.read_bytes())
+                answer, usage = transcribe(route, model, path.name, path.read_bytes())
         elif api == "embeddings":
-            res = a.client.request(
+            res = route.request(
                 "POST", "embeddings", json={"model": model, "input": text, "encoding_format": "float"}
             )
             embedding = res["data"][0]["embedding"]
@@ -302,10 +304,10 @@ def dispatch(a, model, text, *, pcm=None, voice=False, language="fr"):
             )
             usage = res.get("usage")
         elif api == "moderation":
-            res = a.client.request("POST", "moderations", json={"model": model, "input": text})
+            res = route.request("POST", "moderations", json={"model": model, "input": text})
             answer = json.dumps(res["results"], ensure_ascii=False, indent=2)
         elif api == "completions":
-            res = a.client.request(
+            res = route.request(
                 "POST", "completions", json={"model": model, "prompt": text, "max_tokens": 800}
             )
             answer = res["choices"][0]["text"]
@@ -328,8 +330,8 @@ def dispatch(a, model, text, *, pcm=None, voice=False, language="fr"):
             raise Problem("Utilise un modèle adapté à cette commande. /model info")
     finally:
         a.ui.stop_busy()
-    answer = redact(safe_text(answer), a.client.key)
-    a.s.account(usage, model=model, key_id=a.client.usage_id)
+    answer = redact(safe_text(answer), route.current.key)
+    a.s.account(usage, model=model, key_id=route.current.usage_id)
     a.s.turns.append(
         {
             "user": text or "[Message vocal]",

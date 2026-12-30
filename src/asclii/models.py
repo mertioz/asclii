@@ -150,39 +150,80 @@ def is_astra(name: str) -> bool:
     return bool(re.fullmatch(r"gpt-6\.3-astra(?:-\d{4}-\d\d-\d\d)?", name))
 
 
-def efforts(model: str) -> tuple[str, ...]:
-    if provider_for(model) in ("deepseek", "vercel"):
-        return ("auto", "none", "low", "high", "max")
-    if is_astra(model) or model.startswith(("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol")):
-        return ("auto", "low", "medium", "high", "xhigh", "max")
-    if model.startswith(("gpt-6", "gpt-5.6")):
-        return ("auto", "none", "low", "medium", "high", "xhigh", "max")
-    if model.startswith(("gpt-5.4-pro", "gpt-5.5-pro", "gpt-5.2-pro")):
-        return ("auto", "medium", "high", "xhigh")
-    if model.startswith(("gpt-5.2-codex", "gpt-5.3-codex", "gpt-5.1-codex-max")):
-        return ("auto", "low", "medium", "high", "xhigh")
-    if model.startswith(("gpt-5.2", "gpt-5.3", "gpt-5.4", "gpt-5.5")):
-        return ("auto", "none", "low", "medium", "high", "xhigh")
-    if model.startswith("gpt-5.1"):
-        return ("auto", "none", "low", "medium", "high")
-    if model.startswith(("o1", "o3", "o4", "gpt-5-codex")):
-        return ("auto", "low", "medium", "high")
-    if model.startswith("gpt-5"):
-        return ("auto", "minimal", "low", "medium", "high")
-    if model in MODELS and not model_info(model).get("reasoning"):
-        return ("auto",)
-    return EFFORTS
+def efforts(model: str, client=None, *, local=False) -> tuple[str, ...]:
+    """Une seule liste pour la saisie, le menu et l’envoi. auto omet le paramètre."""
+    base = ("auto",)
+    regular = ("low", "medium", "high")
+    deep = ("none", "low", "high", "max")
+    if provider_for(model) == "vercel":
+        if client is not None and client.provider == "vercel" and client.key:
+            access = client.access(local=local)
+            return base + (access.levels.get(model, ()) if access else ())
+        if model in (VERCEL_FLASH, VERCEL_FLASH + "-1017", VERCEL_FLASH + "-1214", VERCEL_PRO):
+            return base + deep
+        if model == "vercel/deepseek-v4-flash":
+            return base + ("none", *regular)
+        return base
+    if provider_for(model) == "deepseek":
+        return base + deep if model in DEEPSEEK else base
+
+    # Les instantanés et les variantes personnalisées héritent du modèle de base.
+    if model.startswith("ft:"):
+        model = model.split(":")[1]
+    model = SNAPSHOTS.get(model, re.sub(r"-20\d\d-\d\d-\d\d$", "", model))
+    if model in MODELS and not MODELS[model].get("reasoning"):
+        return base
+    if model in ("gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol"):
+        return base + (*regular, "xhigh", "max")
+    if model in (
+        "gpt-6.1-terra",
+        "gpt-6-luna",
+        "gpt-6-sol",
+        "gpt-5.6",
+        "gpt-5.6-sol",
+        "gpt-5.6-luna",
+        "gpt-5.6-terra",
+    ):
+        return base + ("none", *regular, "xhigh", "max")
+    if model in ("gpt-5.4-pro", "gpt-5.5-pro", "gpt-5.2-pro"):
+        return base + ("medium", "high", "xhigh")
+    if model == "gpt-5-pro":
+        return base + ("high",)
+    if model in ("gpt-5.2-codex", "gpt-5.3-codex", "gpt-5.1-codex-max"):
+        return base + (*regular, "xhigh")
+    if model in ("gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.5"):
+        return base + ("none", *regular, "xhigh")
+    if model == "gpt-5.1":
+        return base + ("none", *regular)
+    if model in (
+        "o1",
+        "o1-pro",
+        "o3",
+        "o3-mini",
+        "o3-pro",
+        "o4-mini",
+        "gpt-5-codex",
+        "gpt-5.1-codex",
+        "gpt-5.1-codex-mini",
+        "gpt-oss-20b",
+        "gpt-oss-120b",
+    ):
+        return base + regular
+    if model in ("gpt-5", "gpt-5-mini", "gpt-5-nano"):
+        return base + ("minimal", *regular)
+    return base
 
 
-def validate_effort(model: str, effort: str):
-    if effort not in efforts(model):
-        raise Problem(f"Efforts proposés pour {model}  ·  {'  '.join(efforts(model))}")
+def validate_effort(model: str, effort: str, client=None):
+    levels = efforts(model, client)
+    if effort not in levels:
+        raise Problem(f"Effort incompatible avec {model}. Choisis parmi  ·  {'  '.join(levels)}")
 
 
 def model_cache(home: Path, key: str, organization: str, project: str, provider="openai") -> Path:
     namespace = "" if provider == "openai" else provider + "\n"
     if provider == "vercel":
-        namespace += "availability-v1\n"
+        namespace += "availability-v2\n"
     token = fingerprint(f"{namespace}{key}\n{organization}\n{project}".encode())[:24]
     return home / "models" / (token + ".json")
 

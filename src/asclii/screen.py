@@ -304,7 +304,7 @@ class Screen:
         if self.mode != "read":
             return False
         value = self.buffer.document.text_before_cursor
-        return "@" in value or value.startswith(("/read ", "/mention ", "/add ", "/attach "))
+        return "@" in value or value.startswith(("/read ", "/mention "))
 
     def _changed(self, buffer):
         self.highlight = -1

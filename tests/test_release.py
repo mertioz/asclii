@@ -62,9 +62,9 @@ def test_offline_documentation_matches_runtime():
         assert (root / path).stat().st_size > 1000
 
 
-def test_mode_shortcut_switches_off_explicit_effort(env):
+def test_persistent_switches_off_explicit_effort(env):
     app = App(env.store, UI(env.store.config, interactive=False), env.s, client=env.client)
-    app.execute("/mode persistent")
+    app.execute("/persistent on")
     assert app.s.persistent
     app.execute("/model astra max")
     assert not app.s.persistent and app.s.effort == "max"
