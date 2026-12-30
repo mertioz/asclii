@@ -89,14 +89,14 @@ WRITE = [
     ),
     spec(
         "run_shell",
-        "Execute a PowerShell command in the project. May require approval. Prefer structured tools for file edits.",
-        command="string PowerShell command",
+        "Execute a shell command in the project. May require approval. Prefer structured tools for file edits.",
+        command="string shell command",
         timeout="integer Seconds, 0 to use local default",
     ),
     spec(
         "start_process",
-        "Run a PowerShell service or long check in background, in this terminal.",
-        command="string PowerShell command",
+        "Run a shell service or long check in background, in this terminal.",
+        command="string shell command",
         timeout="integer Lifetime in seconds, up to 86400",
     ),
     spec("process_output", "Read output of an asclii background process.", pid="integer Process id"),
@@ -261,10 +261,10 @@ class Toolbox:
             )
             self.authorize(
                 "shell",
-                f"Exécuter hors bac à sable avec tes droits Windows ({timeout} s) ?\n{a['command']}",
+                f"Exécuter hors bac à sable avec tes droits ({timeout} s) ?\n{a['command']}",
                 force=force,
             )
-            self.ui.busy("PowerShell · Ctrl+C pour interrompre")
+            self.ui.busy("shell · Ctrl+C pour interrompre")
             try:
                 return self.jobs.start(
                     a["command"],
@@ -316,7 +316,7 @@ def action_label(name, args):
         "edit_file": "Édition",
         "delete_file": "Suppression",
         "move_file": "Déplacement",
-        "run_shell": "PowerShell",
+        "run_shell": "shell",
         "start_process": "Terminal",
         "git_status": "Git · état",
         "git_diff": "Git · diff",

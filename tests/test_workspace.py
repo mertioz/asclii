@@ -1,3 +1,4 @@
+import errno
 import os
 import shutil
 import subprocess
@@ -73,7 +74,12 @@ def test_forbid_private_tree(env):
 def test_hardlink_rejected(env):
     original = env.root.parent / "outside.md"
     original.write_text("confidentiel")
-    os.link(original, env.root / "link.md")
+    try:
+        os.link(original, env.root / "link.md")
+    except OSError as exc:
+        if exc.errno in (errno.EPERM, errno.ENOTSUP):
+            pytest.skip("Création de ce lien impossible sur le volume de test")
+        raise
     with pytest.raises(Problem):
         env.ws.read("link.md")
     assert not list(env.ws.files())
@@ -97,7 +103,12 @@ def test_symlink_or_junction_rejected(env):
             check=True,
         )
     else:
-        link.symlink_to(outside, target_is_directory=True)
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except OSError as exc:
+            if exc.errno in (errno.EPERM, errno.ENOTSUP):
+                pytest.skip("Création de ce lien impossible sur le volume de test")
+            raise
     with pytest.raises(Problem):
         env.ws.read("external/a.txt")
     assert not list(env.ws.files())

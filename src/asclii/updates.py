@@ -1,4 +1,4 @@
-"""Mises à jour de la distribution Windows. Aucun appel de modèle, aucun accès au dépôt local."""
+"""Mises à jour des distributions Windows et Linux. Aucun appel de modèle, aucun accès au dépôt local."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from pathlib import Path
 import httpx
 import truststore
 
-from . import __version__
+from . import __version__, linux_install
 from .common import Problem, load_json, new_child_env, write_json
 from .processes import HIDDEN
 
@@ -43,6 +43,8 @@ def version(text):
 
 def managed_root():
     """Un clone de développement et une archive portable ne doivent jamais être écrasés."""
+    if linux_install.managed():
+        return linux_install.installation_root()
     if os.name != "nt" or not getattr(sys, "frozen", False):
         return None
     directory = Path(sys.executable).resolve().parent
@@ -57,6 +59,17 @@ def managed_root():
     return None
 
 
+def stable_number(data):
+    if not isinstance(data, dict) or data.get("draft") is not False or data.get("prerelease") is not False:
+        raise Problem("La version GitHub n’est pas une publication stable.")
+    tag = data.get("tag_name")
+    if not isinstance(tag, str) or not tag.startswith("v"):
+        raise Problem("Étiquette GitHub incorrecte.")
+    number = tag[1:]
+    version(number)
+    return number
+
+
 @dataclass(frozen=True)
 class Release:
     number: str
@@ -66,17 +79,8 @@ class Release:
 
     @classmethod
     def parse(cls, data):
-        if (
-            not isinstance(data, dict)
-            or data.get("draft") is not False
-            or data.get("prerelease") is not False
-        ):
-            raise Problem("La version GitHub n’est pas une publication stable.")
-        tag = data.get("tag_name")
-        if not isinstance(tag, str) or not tag.startswith("v"):
-            raise Problem("Étiquette GitHub incorrecte.")
-        number = tag[1:]
-        version(number)
+        number = stable_number(data)
+        tag = data["tag_name"]
         url = f"{DOWNLOAD}/download/{tag}/{ASSET}"
         assets = data.get("assets")
         if not isinstance(assets, list):
@@ -101,7 +105,7 @@ class Release:
         return cls(number, url, digest[7:], size)
 
 
-def latest(client):
+def latest(client, *, linux=False):
     with client.stream("GET", LATEST, headers={"Accept": "application/vnd.github+json"}) as response:
         if response.status_code == 404:
             raise Problem("Aucune version stable publiée sur GitHub.")
@@ -113,7 +117,8 @@ def latest(client):
             if len(data) > 1024 * 1024:
                 raise Problem("Réponse GitHub trop grande.")
     try:
-        return Release.parse(json.loads(data))
+        payload = json.loads(data)
+        return stable_number(payload) if linux else Release.parse(payload)
     except ValueError as exc:
         raise Problem("Réponse GitHub illisible.") from exc
 
@@ -214,6 +219,7 @@ class Updates:
         self.home = home
         self.cfg = cfg
         self.root = managed_root()
+        self.linux = linux_install.managed()
         self.state = home / "update.json"
         self.transport = transport
         self.stop = threading.Event()
@@ -239,7 +245,9 @@ class Updates:
         rows.append(
             (
                 "Automatique",
-                "activé · toutes les 6 h"
+                "activé · toutes les 15 min (systemd)"
+                if self.linux and self.automatic
+                else "activé · toutes les 6 h"
                 if self.automatic
                 else "distribution portable ou source"
                 if not self.root
@@ -255,16 +263,17 @@ class Updates:
 
     def delay(self):
         stamp = self.read_state().get("checked")
-        if type(stamp) in (float, int) and 0 <= time.time() - stamp < INTERVAL:
-            return max(0, INTERVAL - (time.time() - stamp))
+        interval = 900 if self.linux else INTERVAL
+        if type(stamp) in (float, int) and 0 <= time.time() - stamp < interval:
+            return max(0, interval - (time.time() - stamp))
         return 0
 
     def due(self):
         return not self.delay()
 
     def check(self, *, install, automatic=False):
-        with _lock(self.home / "update.lock"):
-            if automatic and (not self.automatic or not self.due()):
+        with _lock((self.root if self.linux else self.home) / "update.lock"):
+            if automatic and (not self.automatic or (not self.linux and not self.due())):
                 return ""
             try:
                 with httpx.Client(
@@ -298,16 +307,26 @@ class Updates:
         )
 
     def _check(self, client, install, automatic):
-        release = latest(client)
         current = active_number(self.root)
-        if version(release.number) <= max(version(current), version(__version__)):
+        release = latest(client, linux=self.linux)
+        number = release if self.linux else release.number
+        if version(number) <= max(version(current), version(__version__)):
             if current != __version__:
                 return f"ASCLII {current} prêt · relance asclii pour l’utiliser."
-            return f"ASCLII {__version__} est à jour."
+            return f"ASCLII {current} est à jour."
         if not self.root:
-            return f"ASCLII {release.number} disponible · installe la version Windows pour les mises à jour automatiques. {release.url}"
+            return f"ASCLII {number} disponible · installe la version Windows pour les mises à jour automatiques. {release.url}"
         if not install:
-            return f"ASCLII {release.number} disponible · /update now pour l’installer."
+            return f"ASCLII {number} disponible · /update now pour l’installer."
+        if self.linux:
+            linux_install.install_version(
+                self.root,
+                number,
+                cancelled=lambda: (
+                    self.stop.is_set() or (automatic and not self.cfg.load(self.home).auto_update)
+                ),
+            )
+            return f"ASCLII {number} prêt · relance asclii pour l’utiliser."
         with tempfile.TemporaryDirectory(prefix="asclii-update-") as directory:
             setup = Path(directory) / ASSET
             download(client, release, setup, self.stop)
@@ -321,7 +340,7 @@ class Updates:
         return f"ASCLII {release.number} prêt · relance asclii pour l’utiliser."
 
     def start(self, notify):
-        if not self.root or os.getenv("ASCLII_NO_UPDATE") == "1" or self.thread:
+        if self.linux or not self.root or os.getenv("ASCLII_NO_UPDATE") == "1" or self.thread:
             return
 
         def monitor():

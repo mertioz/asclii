@@ -6,6 +6,8 @@ import ctypes
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -15,7 +17,17 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
-from .common import ASTRA, Problem, atomic_write, json_string, load_json, timestamp, write_json
+from .common import (
+    ASTRA,
+    Problem,
+    atomic_write,
+    fingerprint,
+    json_string,
+    load_json,
+    new_child_env,
+    timestamp,
+    write_json,
+)
 
 
 def data_home() -> Path:
@@ -66,14 +78,44 @@ class Vault:
         if provider not in PROVIDERS:
             raise Problem("Fournisseur inconnu.")
         self.path = home / (provider + ".dpapi")
-        self.env = provider.upper() + "_API_KEY"
+        self.env = "AI_GATEWAY_API_KEY" if provider == "vercel" else provider.upper() + "_API_KEY"
+        self.keyring = sys.platform == "linux" and provider == "vercel"
+        self.marker = home / (provider + ".keyring")
         self.override = None
+
+    @property
+    def can_save(self):
+        return os.name == "nt" or self.keyring and os.access("/usr/bin/secret-tool", os.X_OK)
+
+    def _secret(self, operation, value=""):
+        args = ["/usr/bin/secret-tool", operation]
+        if operation == "store":
+            args.append("--label=ASCLII · Vercel AI Gateway")
+        args.extend(
+            [
+                "application",
+                "asclii",
+                "provider",
+                "vercel",
+                "profile",
+                fingerprint(os.fsencode(self.marker.resolve())),
+            ]
+        )
+        try:
+            result = subprocess.run(
+                args, input=value.encode(), capture_output=True, timeout=45, env=new_child_env(), check=True
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise Problem("Trousseau Linux indisponible. Essaie /connect vercel session.") from exc
+        return result.stdout.decode().strip()
 
     def get(self) -> str:
         if self.override is not None:
             return self.override
         key = os.getenv(self.env, "").strip()
-        if not key and self.path.is_file():
+        if not key and self.keyring and self.marker.is_file():
+            return self._secret("lookup")
+        if not key and self.path.is_file() and os.name == "nt":
             key = _dpapi(self.path.read_bytes(), True).decode()
         return key
 
@@ -82,15 +124,24 @@ class Vault:
             return "connexion locale" if self.override else "déconnecté"
         if os.getenv(self.env, "").strip():
             return self.env
-        return "coffre Windows" if self.path.is_file() else "déconnecté"
+        if self.keyring and self.marker.is_file():
+            return "trousseau Linux"
+        return "coffre Windows" if os.name == "nt" and self.path.is_file() else "déconnecté"
 
     def save(self, key: str, temporary: bool = False):
-        if not temporary:
+        if not temporary and self.keyring:
+            self._secret("store", key)
+            atomic_write(self.marker, b"secret-service\n")
+        elif not temporary:
             atomic_write(self.path, _dpapi(key.encode()))
         self.override = key
 
     def forget(self):
-        self.path.unlink(missing_ok=True)
+        if self.keyring and self.marker.is_file():
+            self._secret("clear")
+            self.marker.unlink()
+        if os.name == "nt":
+            self.path.unlink(missing_ok=True)
         self.override = ""
 
 
@@ -212,6 +263,7 @@ class Session:
     child_usage: dict = field(default_factory=dict)
     caps: dict = field(default_factory=dict)
     last_usage: dict = field(default_factory=dict)
+    usage_by_key: dict = field(default_factory=dict)
     savings: dict = field(default_factory=dict)
     completion_window: str = "soonest"
     progress: str = ""
@@ -229,11 +281,24 @@ class Session:
         return self.turns[-1].get("assistant", "") if self.turns else ""
 
     def account(
-        self, usage: dict | None, *, model=None, tier="default", window="soonest", tools=None, at=None
+        self,
+        usage: dict | None,
+        *,
+        model=None,
+        tier="default",
+        window="soonest",
+        tools=None,
+        at=None,
+        key_id="",
+        reported_cost=None,
     ):
         from .meter import add_usage, measure
 
         delta = measure(usage, model or self.model, tier=tier, window=window, tools=tools, at=at)
+        if reported_cost is not None:
+            delta.update(nanousd=reported_cost, unpriced=0, reported_prices=1)
+        if key_id:
+            add_usage(self.usage_by_key.setdefault(key_id, {}), delta)
         self.last_usage = delta
         add_usage(self.usage, delta)
 
@@ -268,7 +333,11 @@ class Store:
         home.mkdir(parents=True, exist_ok=True)
         self.path = home / "sessions.sqlite3"
         self.vault = Vault(home)
-        self.vaults = {"openai": self.vault, "deepseek": Vault(home, "deepseek")}
+        self.vaults = {
+            "openai": self.vault,
+            "deepseek": Vault(home, "deepseek"),
+            "vercel": Vault(home, "vercel"),
+        }
         self.config = Settings.load(home)
         self._active = threading.local()
         with self.db() as db:
@@ -309,6 +378,26 @@ class Store:
                 counters[session.id] = session.usage
                 pending += bool(session.pending)
         return counters, pending
+
+    def key_usage_index(self):
+        """Les sous-agents ont leur propre ligne. Les anciens totaux restent sans attribution."""
+        from .meter import add_usage
+        from .models import provider_for
+
+        totals, legacy = {}, {}
+        with self.db() as db:
+            for (blob,) in db.execute("SELECT data FROM chat"):
+                session = self.unpack(blob)
+                remaining = {k: session.usage.get(k, 0) for k in ("requests", "input", "output")}
+                for key_id, counters in session.usage_by_key.items():
+                    add_usage(totals.setdefault(key_id, {}), counters)
+                    for name in remaining:
+                        remaining[name] -= counters.get(name, 0)
+                if remaining["requests"] > 0:
+                    bucket = legacy.setdefault(provider_for(session.model), {})
+                    for name, count in remaining.items():
+                        bucket[name] = bucket.get(name, 0) + count
+        return totals, legacy
 
     @staticmethod
     def pack(data: dict) -> bytes:

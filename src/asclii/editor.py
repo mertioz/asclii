@@ -20,7 +20,7 @@ from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.styles import Style
 
 from .common import redact
-from .models import DEEPSEEK, MODELS, PROVIDERS, efforts, provider_for
+from .models import DEEPSEEK, MODELS, PROVIDERS, VERCEL, efforts, provider_for
 from .palette import available
 from .ui import PETS
 
@@ -157,7 +157,7 @@ class Suggestions(Completer):
                     dict.fromkeys(
                         [
                             *(m for m in app.cfg.recent_models if provider_for(m) == app.client.provider),
-                            *(DEEPSEEK if app.client.provider == "deepseek" else MODELS),
+                            *{"deepseek": DEEPSEEK, "vercel": VERCEL}.get(app.client.provider, MODELS),
                         ]
                     )
                 ),
@@ -193,7 +193,7 @@ class Suggestions(Completer):
                 "eco": ["on", "off", "status"],
                 "window": ["soonest", "2h", "8h"],
                 "budget": ["tokens", "usd", "off"],
-                "usage": ["last", "project", "all"],
+                "usage": ["last", "project", "all", "key", "keys"],
                 "effort": efforts(app.s.model),
                 "permissions": ["ask", "read", "auto", "full"],
                 "goal": ["status", "pause", "resume", "clear", "done"],
@@ -211,6 +211,9 @@ class Suggestions(Completer):
                     "max_output_tokens",
                 ],
             }
+            if canonical == "model" and app.client.provider == "vercel" and app.client.key:
+                access = app.client.access(local=True)
+                choices["model"] = access.ids if access else ["refresh"]
             if canonical in (
                 "persistent",
                 "fast",

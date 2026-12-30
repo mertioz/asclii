@@ -260,6 +260,8 @@ def review(a, arg, key):
 def web(a, arg, key):
     if arg and arg not in ("on", "off", "toggle"):
         return a.ask(arg, search=True)
+    if a.client.provider == "vercel" and switch(arg, a.cfg.search):
+        raise Problem("La recherche web est indisponible via Vercel.")
     a.cfg.search = switch(arg, a.cfg.search)
     a.configure()
     a.ui.info(

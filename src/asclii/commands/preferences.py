@@ -11,9 +11,9 @@ from . import command
 GROUP = "Terminal"
 MODES = {
     "ask": "Confirmer chaque édition et chaque commande système",
-    "read": "Lecture seule, sans PowerShell ni MCP pour l’agent",
-    "auto": "Éditions structurées autorisées, PowerShell sur confirmation",
-    "full": "Éditions et PowerShell avec tes droits Windows, sans confirmation",
+    "read": "Lecture seule, sans shell ni MCP pour l’agent",
+    "auto": "Éditions structurées autorisées, shell sur confirmation",
+    "full": "Éditions et shell avec tes droits, sans confirmation",
 }
 
 
@@ -38,7 +38,7 @@ def permissions(a, arg, key):
         arg == "full"
         and a.permission != "full"
         and not a.ui.confirm(
-            "Autoriser l’agent à exécuter des commandes sans confirmation, y compris hors projet, avec tes droits Windows pour ce terminal ?"
+            "Autoriser l’agent à exécuter des commandes sans confirmation, y compris hors projet, avec tes droits pour ce terminal ?"
         )
     ):
         return
@@ -341,7 +341,7 @@ def toggle(a, arg, key):
     name = a.registry.canonical(key)
     if name == "thinking" and arg and arg not in ("on", "off", "toggle"):
         return a.registry.execute(a, "/effort " + arg)
-    if name == "thinking" and a.client.provider == "deepseek":
+    if name == "thinking" and a.client.provider in ("deepseek", "vercel"):
         active = switch(arg, a.s.effort != "none")
         return a.registry.execute(a, "/effort " + ("auto" if active else "none"))
     enabled = switch(arg, getattr(a.cfg, name))
@@ -383,7 +383,7 @@ def statusline(a, arg, key):
 @command(
     "title",
     GROUP,
-    "Définir le titre de la fenêtre PowerShell",
+    "Définir le titre de la fenêtre du terminal",
     "",
     "[texte avec {project} {agent} {model} | off | reset]",
 )
@@ -528,7 +528,7 @@ def features(a, arg, key):
             ("/persistent", a.s.persistent, "Délai de 24 h par tour d’Astra"),
             ("/remote", a.s.remote, "Stockage et suivi distant OpenAI"),
             ("/thinking", a.s.effort != "none", "Réflexion DeepSeek")
-            if a.client.provider == "deepseek"
+            if a.client.provider in ("deepseek", "vercel")
             else ("/thinking", a.cfg.thinking, "Synthèses de raisonnement OpenAI"),
             ("/fast", a.s.fast, "Niveau Fast payant"),
             ("/web", a.cfg.search, "Recherche web"),

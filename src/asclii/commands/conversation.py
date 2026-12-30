@@ -10,6 +10,7 @@ from ..context import import_messages, transcript, transcript_paths
 from ..engine import abandon, account_signature, finish_turn
 from ..processes import clipboard
 from ..provider import BUSY, output_text
+from ..vercel import route_summary, routing
 from . import command
 
 GROUP = "Sessions"
@@ -115,6 +116,7 @@ def cancel(a, arg, key):
             s.account(
                 result.get("usage"),
                 model=result.get("model") or p["model"],
+                key_id=a.client.usage_id,
                 tier=result.get("service_tier") or ("fast" if p["options"].get("fast") else "default"),
                 window=p["options"].get("window", "soonest"),
                 tools=result.get("tool_usage"),
@@ -133,6 +135,7 @@ def cancel(a, arg, key):
             s.account(
                 result["usage"],
                 model=result.get("model") or p["model"],
+                key_id=a.client.usage_id,
                 tier=result.get("service_tier") or ("fast" if p["options"].get("fast") else "default"),
                 window=p["options"].get("window", "soonest"),
                 tools=result.get("tool_usage"),
@@ -196,6 +199,11 @@ def timeline(a, arg, key):
     turn = a.s.turns[int(arg) - 1]
     a.ui.info(turn["user"])
     a.ui.answer(turn["assistant"])
+    if turn.get("model", "").startswith("vercel/"):
+        for route in turn.get("routes") or [routing({}, turn["model"], "")]:
+            a.ui.info(route_summary(route))
+            if route["generation_id"]:
+                a.ui.info("Génération Vercel · " + route["generation_id"])
     a.ui.info(f"/fork {arg} pour repartir de ce tour.")
 
 

@@ -329,7 +329,7 @@ def dispatch(a, model, text, *, pcm=None, voice=False, language="fr"):
     finally:
         a.ui.stop_busy()
     answer = redact(safe_text(answer), a.client.key)
-    a.s.account(usage, model=model)
+    a.s.account(usage, model=model, key_id=a.client.usage_id)
     a.s.turns.append(
         {
             "user": text or "[Message vocal]",

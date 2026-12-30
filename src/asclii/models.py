@@ -14,7 +14,16 @@ MODELS = CATALOG["models"]
 SNAPSHOTS = CATALOG["snapshots"]
 FLASH = "deepseek-flash"
 PRO = "deepseek-v4-pro"
-PROVIDERS = {"openai": "OpenAI", "deepseek": "DeepSeek"}
+PROVIDERS = {"openai": "OpenAI", "deepseek": "DeepSeek", "vercel": "Vercel AI Gateway"}
+VERCEL_FLASH = "vercel/deepseek-v4.1-flash"
+VERCEL_PRO = "vercel/deepseek-v4-pro"
+VERCEL = {
+    VERCEL_FLASH: "DeepSeek V4.1 Flash",
+    VERCEL_FLASH + "-1017": "DeepSeek V4.1 Flash · 1017",
+    VERCEL_FLASH + "-1214": "DeepSeek V4.1 Flash · 1214",
+    VERCEL_PRO: "DeepSeek V4 Pro",
+    "vercel/deepseek-v4-flash": "DeepSeek V4 Flash",
+}
 DEEPSEEK = {
     FLASH: "DeepSeek V4.1 Flash · 1214",
     PRO: "DeepSeek V4 Pro · 0813",
@@ -57,21 +66,34 @@ ALIASES = {
 
 def provider_for(name: str) -> str:
     """Les sessions antérieures à la prise en charge de DeepSeek restent compatibles."""
+    if name.lower().startswith("vercel/"):
+        return "vercel"
     return "deepseek" if name.lower().startswith("deepseek-") else "openai"
 
 
 def preferred_model(provider: str, cfg) -> str:
     if provider not in PROVIDERS:
-        raise Problem("Choisis un fournisseur · openai ou deepseek.")
+        raise Problem("Choisis un fournisseur · openai, deepseek ou vercel.")
     for model in (cfg.model, *cfg.recent_models):
         if provider_for(model) == provider:
             return model
-    return FLASH if provider == "deepseek" else ASTRA
+    return {"deepseek": FLASH, "vercel": VERCEL_FLASH, "openai": ASTRA}[provider]
 
 
-def normalize(name: str) -> str:
+def normalize(name: str, provider: str | None = None) -> str:
     name = name.strip()
     prefix, sep, target = name.partition("/")
+    # Conserver le fournisseur dans la session, y compris pour les alias Flash et Pro.
+    if prefix.lower() == "vercel" or provider == "vercel" and prefix.lower() != "openai":
+        slug = (target if prefix.lower() == "vercel" else name).lower().removeprefix("deepseek/")
+        if slug in ("", "flash", "deepseek", FLASH):
+            return VERCEL_FLASH
+        if slug in ("pro", "v4-pro", "deepseek-pro"):
+            return VERCEL_PRO
+        if re.fullmatch(r"deepseek-[a-z0-9][a-z0-9.-]{0,150}", slug) and redact(slug) == slug:
+            return "vercel/" + slug
+        if prefix.lower() == "vercel":
+            raise Problem("Modèle Vercel inconnu. Consulte /models.")
     if sep and prefix.lower() in PROVIDERS:
         model = normalize(target)
         if provider_for(model) != prefix.lower():
@@ -90,8 +112,10 @@ def normalize(name: str) -> str:
 
 
 def model_info(model: str) -> dict:
-    if provider_for(model) == "deepseek":
+    if provider_for(model) in ("deepseek", "vercel"):
         caps = {"api": "responses", "tools": True, "reasoning": True, "stream": True}
+        if model in VERCEL:
+            caps.update(name=VERCEL[model], vision=model.startswith(VERCEL_FLASH), window=1048576)
         if model in DEEPSEEK:
             caps.update(window=1048576, output=393216, vision=model == FLASH, name=DEEPSEEK[model])
         return caps
@@ -127,7 +151,7 @@ def is_astra(name: str) -> bool:
 
 
 def efforts(model: str) -> tuple[str, ...]:
-    if provider_for(model) == "deepseek":
+    if provider_for(model) in ("deepseek", "vercel"):
         return ("auto", "none", "low", "high", "max")
     if is_astra(model) or model.startswith(("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol")):
         return ("auto", "low", "medium", "high", "xhigh", "max")
@@ -157,6 +181,8 @@ def validate_effort(model: str, effort: str):
 
 def model_cache(home: Path, key: str, organization: str, project: str, provider="openai") -> Path:
     namespace = "" if provider == "openai" else provider + "\n"
+    if provider == "vercel":
+        namespace += "availability-v1\n"
     token = fingerprint(f"{namespace}{key}\n{organization}\n{project}".encode())[:24]
     return home / "models" / (token + ".json")
 
@@ -164,7 +190,13 @@ def model_cache(home: Path, key: str, organization: str, project: str, provider=
 def catalog(
     client, home: Path, *, refresh: bool = True, all_models: bool = False, verify: bool = False
 ) -> tuple[list[str], str]:
+    if client.provider == "vercel" and client.key:
+        client.home = home
+        access = client.access(refresh=refresh or verify)
+        return list(access.ids), access.label
     if all_models or not client.key:
+        if client.provider == "vercel":
+            return list(VERCEL), "Référence DeepSeek via Vercel · accès à confirmer"
         if client.provider == "deepseek":
             return list(DEEPSEEK), "Référence DeepSeek du 15/12/2026 · accès à confirmer"
         return [*MODELS, *SNAPSHOTS], f"Référence OpenAI du {CATALOG['date']} · accès à confirmer"

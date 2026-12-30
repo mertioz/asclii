@@ -221,3 +221,49 @@ def test_invalid_amount(env, value):
     with pytest.raises(Problem):
         set_budget(env.s, "usd", value)
     assert not env.s.caps
+
+
+def test_key_meter_separates_keys_in_one_session_and_forks(app, env):
+    first_key = app.client.key
+    first = app.client.usage_id
+    env.replies.extend([completed(), completed(n=2000)])
+    app.ask("Premier appel")
+    app.client.key = "new-local-token-001"
+    second = app.client.usage_id
+    app.ask("Deuxième appel")
+    assert first != second
+    env.store.save(app.s.fork())
+    totals, legacy = env.store.key_usage_index()
+    assert not legacy
+    assert totals[first]["input"] == 1000 and totals[second]["input"] == 2000
+    assert totals[first]["requests"] == totals[second]["requests"] == 1
+    app.execute("/usage keys")
+    app.execute("/usage key " + first)
+    app.execute("/usage key")
+    text = app.ui.console.file.getvalue()
+    assert first in text and second in text
+    assert first_key not in text and app.client.key not in text
+    assert first_key not in str(env.store.get(app.s.id).usage_by_key)
+    with pytest.raises(Problem, match="Identifiant local"):
+        app.execute("/usage key unknown")
+    assert len(env.requests) == 2
+
+
+def test_key_meter_old_usage_not_attributed_to_current_key(app, env):
+    app.s.account({"input_tokens": 55, "output_tokens": 22})
+    env.replies.append(completed())
+    app.ask("ma question")
+    totals, old = env.store.key_usage_index()
+    assert old["openai"] == {"input": 55, "output": 22, "requests": 1}
+    assert totals[app.client.usage_id]["input"] == 1000
+    app.execute("/usage key")
+    assert "77 tokens" in app.ui.console.file.getvalue()
+
+
+def test_key_meter_counts_children_once(app, env):
+    env.replies.extend([completed(), completed()])
+    app.execute("/parallel review,plan Vérifie les fichiers")
+    totals, old = env.store.key_usage_index()
+    assert not old
+    assert totals[app.client.usage_id]["requests"] == 2
+    assert totals[app.client.usage_id]["input"] == 2000

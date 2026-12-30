@@ -72,7 +72,7 @@ def restore(a, arg, key):
     if names:
         a.ui.info("\n".join(names))
     if not a.ui.confirm(
-        f"Annuler {len(batch)} tour(s) et restaurer {len(names)} fichier(s) ? Les effets de PowerShell et MCP sont conservés."
+        f"Annuler {len(batch)} tour(s) et restaurer {len(names)} fichier(s) ? Les effets de shell et MCP sont conservés."
     ):
         return
     a.ws.apply(changes, reverse=True)

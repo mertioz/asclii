@@ -314,8 +314,8 @@ def lean_specs(specs):
         "edit_file": "Replace exact text. Match once unless replace_all.",
         "delete_file": "Delete one previously read file with approval.",
         "move_file": "Move a read file. Never overwrites.",
-        "run_shell": "Run PowerShell in project. Prefer file tools for edits.",
-        "start_process": "Start a background PowerShell process.",
+        "run_shell": "Run a shell command in project. Prefer file tools for edits.",
+        "start_process": "Start a background shell process.",
         "process_output": "Read background process output.",
         "stop_process": "Stop a process started here.",
         "git_status": "Git status and branch.",
@@ -346,7 +346,7 @@ def fold_plain_batches(p):
     if (
         not p.get("chat")
         and model_info(p["model"]).get("reasoning")
-        and provider_for(p["model"]) != "deepseek"
+        and provider_for(p["model"]) == "openai"
     ):
         return
     items = p["items"]

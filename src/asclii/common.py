@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -14,7 +15,7 @@ from typing import Any
 APP = "asclii"
 ASTRA = "gpt-6.3-astra"
 SECRETS = re.compile(
-    r"(?i)\b(?:sk-(?:proj-|svcacct-|admin-)?[a-z0-9_\-]{14,}|"
+    r"(?i)\b(?:vck_[a-z0-9_-]{10,}|sk-(?:proj-|svcacct-|admin-)?[a-z0-9_\-]{14,}|"
     r"gh[pousr]_[a-z0-9_]{24,}|github_pat_[a-z0-9_]{24,}|AIza[a-z0-9_-]{30,}|"
     r"AKIA[A-Z0-9]{16})\b"
 )
@@ -83,7 +84,17 @@ def atomic_write(path: Path, data: bytes, *, exclusive: bool = False) -> None:
             target.flush()
             os.fsync(target.fileno())
         if exclusive:
-            os.link(tmp, path)
+            try:
+                os.link(tmp, path)
+            except OSError as exc:
+                if exc.errno not in (errno.EPERM, errno.ENOTSUP, errno.ENOSYS):
+                    raise
+                # exFAT ne gère pas les liens physiques. O_EXCL empêche tout écrasement.
+                out = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                with os.fdopen(out, "wb") as target:
+                    target.write(data)
+                    target.flush()
+                    os.fsync(target.fileno())
         else:
             if path.is_file():
                 os.chmod(tmp, path.stat().st_mode & 0o777)

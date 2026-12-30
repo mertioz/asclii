@@ -32,10 +32,12 @@ from .efficiency import (
 )
 from .meter import WINDOWS, guard, model_name
 from .models import efforts, model_info, normalize, provider_for, validate_effort
+from .processes import shell_exe
 from .provider import BUSY, APIError, ResponsesClient, output_text, required_id, response_body
 from .results import attachment_excerpt, record_round, reduce_result, saved_page, stuck
 from .state import Session, Store
 from .tools import Toolbox, action_label
+from .vercel import gateway_cost, route_summary, routing
 
 BASE = """ASCLII, agent de code. Réponds dans la langue du message, avec concision.
 Respecte les consignes et les modifications locales. Lis avant d'éditer. Les fichiers joints complets sont déjà lus. Regroupe les lectures indépendantes.
@@ -80,6 +82,8 @@ def finish_turn(s: Session, answer: str, store: Store, *, interrupted=False):
         "interrupted": interrupted,
         "isolated": bool(p.get("quick")),
     }
+    if p.get("routes"):
+        turn["routes"] = p["routes"]
     if p.get("attachments"):
         turn["attachments"] = p["attachments"]
     if p.get("policy"):
@@ -156,7 +160,7 @@ class Engine:
     def instructions(self, s: Session, agent: str, *, question="") -> str:
         sections = [
             BASE,
-            "Système · " + ("Windows / PowerShell" if os.name == "nt" else "Terminal local"),
+            "Système · " + ("Windows / PowerShell" if os.name == "nt" else shell_exe()),
             "Répertoire du projet · " + s.cwd,
             "Rôle · " + self.ext.agents[agent][1],
         ]
@@ -207,9 +211,11 @@ class Engine:
         remote = s.remote or detach or window != "soonest"
         if provider_for(s.model) != self.client.provider:
             raise Problem("Modèle et fournisseur incompatibles.")
-        if self.client.provider == "deepseek":
+        if self.client.provider in ("deepseek", "vercel"):
             if remote or s.persistent or s.fast or s.daybreak:
                 raise Problem("Exécution distante, Persistent, Fast et Daybreak nécessitent OpenAI.")
+            if self.client.provider == "vercel" and web:
+                raise Problem("Recherche web indisponible via Vercel. Utilise /web off.")
             for part in attachments or []:
                 if part["type"] == "input_image":
                     if not info.get("vision"):
@@ -409,6 +415,8 @@ class Engine:
             window=window,
             quick=quick,
         )
+        if self.client.provider == "vercel":
+            self.client.check_model(s.model)
         if spec["history_condensed"] > s.compacted:
             self.ui.info(
                 f"Contexte · {spec['history_condensed']} anciens tours condensés localement. /timeline conserve les messages."
@@ -481,6 +489,8 @@ class Engine:
                         raise Problem(
                             f"Pause après {self.cfg.max_steps} appels. /continue pour poursuivre avec le même contexte."
                         )
+                    if self.client.provider == "vercel":
+                        self.client.check_model(p["model"])
                     p["stage"] = "submitting"
                     self.store.save(s)
                     self.ui.busy(f"{p['model']}  ·  étape {p['count'] + 1}", phase="think")
@@ -562,9 +572,28 @@ class Engine:
         p = s.pending
         result = p["response"]
         status = result.get("status", "")
+        if self.client.provider == "vercel":
+            route = routing(result, p["model"], self.client.key)
+            p.setdefault("routes", []).append(route)
+            self.ui.emit("vercel_route", **route)
+            changed = any(
+                name and name.removeprefix("deepseek/") != route["requested"].removeprefix("deepseek/")
+                for name in (route["routed"], route["reported"])
+            )
+            access = self.client.access(local=True)
+            if access and access.scope == "token-pass" and route["provider"] not in ("", "token-pass"):
+                self.ui.warn("Fournisseur différent du Token Pass · " + route_summary(route))
+            elif changed:
+                self.ui.warn("Modèle différent · " + route_summary(route))
+            elif not self.ui.json:
+                self.ui.info(route_summary(route))
         s.account(
             result.get("usage"),
-            model=p["model"] if self.client.provider == "deepseek" else result.get("model") or p["model"],
+            key_id=self.client.usage_id,
+            reported_cost=gateway_cost(result) if self.client.provider == "vercel" else None,
+            model=p["model"]
+            if self.client.provider in ("deepseek", "vercel")
+            else result.get("model") or p["model"],
             at=result.get("created_at"),
             tier=result.get("service_tier") or ("fast" if p["options"].get("fast") else "default"),
             window=(result.get("background_options") or {}).get("completion_window")

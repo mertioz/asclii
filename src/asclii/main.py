@@ -12,14 +12,19 @@ from .common import ASTRA, Problem, atomic_write, redact, safe_text
 
 HELP = """Démarrage
   asclii                                ouvrir le terminal interactif
+  asclii mobile status                  vérifier la liaison Android sous Linux
   asclii demo                           voir les animations en boucle, sans appel API
   asclii veille                         voir la floraison en plein écran
   asclii themes                         prévisualiser et composer une palette
   asclii login                          enregistrer la clé en saisie masquée
+  asclii login vercel                   connecter DeepSeek via Vercel AI Gateway
+  asclii -p vercel models               lister les modèles DeepSeek via Vercel
   asclii login deepseek                 connecter DeepSeek et choisir Flash
   asclii -p deepseek models             lister les modèles DeepSeek
   asclii -m deepseek-v4-pro             ouvrir Pro pour cette session
   asclii models                         lister les modèles de ta clé
+  asclii usage key                      tokens et coût de la clé active
+  asclii usage keys                     voir les identifiants locaux et leurs totaux
   asclii doctor --online                vérifier l’accès au catalogue
   asclii update                         installer la dernière version stable
   asclii update status                  afficher le suivi des mises à jour
@@ -46,7 +51,7 @@ def parser():
     p = Parser(
         prog="asclii",
         usage="asclii [options] [exec | resume | login | models | doctor | /commande] [demande]",
-        description="ASCLII  ·  agents OpenAI et DeepSeek pour PowerShell",
+        description="ASCLII  ·  OpenAI et DeepSeek · accès direct ou DeepSeek via Vercel AI Gateway",
         add_help=False,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=HELP,
@@ -85,7 +90,7 @@ def parser():
         "-p",
         "--provider",
         type=str.lower,
-        choices=("openai", "deepseek"),
+        choices=("openai", "deepseek", "vercel"),
         help="fournisseur pour cette session",
     )
     p.add_argument(
@@ -115,7 +120,7 @@ def parser():
         "--permissions",
         "--sandbox",
         choices=["ask", "read", "auto", "read-only", "workspace-write", "full"],
-        help="full autorise aussi PowerShell hors projet, sans confirmation",
+        help="full autorise aussi shell hors projet, sans confirmation",
     )
     p.add_argument(
         "--full-auto",
@@ -214,7 +219,9 @@ def run(opt):
         session.archived = False
     else:
         session = Session(str(cwd), cfg.model, cfg.effort)
-    target_model = normalize(opt.model) if opt.model else session.model
+    target_model = (
+        normalize(opt.model, opt.provider or provider_for(session.model)) if opt.model else session.model
+    )
     if opt.provider and provider_for(target_model) != opt.provider:
         if opt.model:
             raise Problem("Le modèle et --provider ne correspondent pas.")
@@ -247,7 +254,7 @@ def run(opt):
         raise Problem("Persistent nécessite gpt-6.3-astra.")
     if opt.fast:
         session.fast = True
-    if provider_for(session.model) == "deepseek" and (session.fast or opt.background):
+    if provider_for(session.model) != "openai" and (session.fast or opt.background):
         raise Problem("Fast et l’exécution distante nécessitent OpenAI.")
     if opt.window:
         session.completion_window = opt.window
@@ -283,13 +290,15 @@ def run(opt):
     permission = {"read-only": "read", "workspace-write": "auto"}.get(permission, permission)
     app = App(store, ui, session, permission=permission)
     try:
+        if opt.model and app.client.provider == "vercel" and app.client.key:
+            app.client.check_model(session.model)
         app.quick = opt.quick
         if opt.agent:
             session.agent = app.resolve_agent(opt.agent)
         if opt.attach:
             app.attachments = [attach(app.ws, f, app.client.key) for f in opt.attach]
         if permission == "full":
-            ui.warn("Accès complet · les commandes Windows de l’agent ne demandent pas confirmation.")
+            ui.warn("Accès complet · les commandes shell de l’agent ne demandent pas confirmation.")
         if session.persistent and not session.pending:
             ui.warn("Persistent · jusqu’à 24 h par tour avec stockage OpenAI et consommation variable.")
         if opt.output:
@@ -332,6 +341,7 @@ def run(opt):
             "commands": "help",
             "version": "about",
             "plan": "plan",
+            "profile": "profile",
             "providers": "provider",
             "provider": "provider",
             "parallel": "parallel",
@@ -405,6 +415,22 @@ def main():
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     try:
+        if sys.argv[1:] == ["--mobile-link"]:
+            from .mobile_link import main as mobile_link
+
+            return mobile_link()
+        if sys.argv[1:2] == ["mobile"]:
+            import subprocess
+
+            option = " ".join(sys.argv[2:]) or "status"
+            action = {
+                "on": ["enable", "--now"],
+                "off": ["disable", "--now"],
+                "status": ["status", "--no-pager"],
+            }.get(option)
+            if not action or sys.platform != "linux":
+                raise Problem("Sous Linux, utilise asclii mobile status, on ou off.")
+            return subprocess.run(["systemctl", "--user", *action, "asclii-mobile.service"]).returncode
         if sys.argv[1:] == ["--verify-install"]:
             # Test local de l'installateur, avant le changement de version active.
             from .commands import load_commands
@@ -431,5 +457,6 @@ def main():
         if os.getenv("ASCLII_DEBUG") == "1":
             raise
         message = redact(safe_text(str(ex)), os.getenv("OPENAI_API_KEY", ""))
-        print("asclii · " + redact(message, os.getenv("DEEPSEEK_API_KEY", "")), file=sys.stderr)
+        message = redact(message, os.getenv("DEEPSEEK_API_KEY", ""))
+        print("asclii · " + redact(message, os.getenv("AI_GATEWAY_API_KEY", "")), file=sys.stderr)
         return 1

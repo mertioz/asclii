@@ -27,7 +27,7 @@ def main():
             f'<p>{html.escape(c.help)}</p><small>{html.escape(aliases)}</small><button aria-label="Copier /{html.escape(name)}" data-copy="/{html.escape(name)}">Copier</button></article>'
         )
     options = "".join("<option>" + html.escape(g) + "</option>" for g in sorted(groups))
-    body = md.render(guide[guide.index("## Premier essai") :])
+    body = md.render(guide[guide.index("## Contrôler ASCLII") :])
     sections = []
     anchors = []
     for i, chunk in enumerate(re.split(r"(?=<h2>)", body)):

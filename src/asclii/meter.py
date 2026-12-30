@@ -43,6 +43,11 @@ LONG_LIMIT = 272000
 SCALAR = 1_000_000_000
 
 
+def precise_dollars(amount):
+    value = f"{amount // SCALAR}.{amount % SCALAR:09d}".rstrip("0")
+    return (value + "0" * max(0, 2 - len(value.split(".")[1]))).replace(".", ",") + " $"
+
+
 def dollars(amount):
     if amount and amount < 10000:
         return "< 0,00001 $"

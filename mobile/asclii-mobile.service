@@ -1,0 +1,16 @@
+[Unit]
+Description=ASCLII — liaison privée avec le téléphone associé
+After=network.target graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+UMask=0077
+ExecStart=%h/.local/bin/asclii --mobile-link
+WorkingDirectory=%h
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

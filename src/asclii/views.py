@@ -124,7 +124,7 @@ def start_page(page, p, art_t, settings, connected, *, message="", short=False, 
     elif not connected:
         line = [(p.accent2 + " bold", "/connect"), (p.muted, "  pour ajouter ta clé " + provider)]
         if page.w >= 72:
-            alternate = "DeepSeek" if provider == "OpenAI" else "OpenAI"
+            alternate = "DeepSeek · Vercel" if provider == "OpenAI" else "OpenAI"
             line += [(p.faint, "    ·    "), (p.accent2, "/provider"), (p.muted, "  " + alternate)]
         if cells(line) > page.w - 1:
             line = [(p.accent2, "/connect"), (p.muted, "  ·  " + provider)]

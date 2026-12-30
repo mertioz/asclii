@@ -1,12 +1,51 @@
 # ASCLII
 
-Des agents de code OpenAI et DeepSeek dans PowerShell. Lis un projet, fais proposer une modification, contrôle le diff et suis la consommation depuis une même conversation. L’interface et le guide sont en français.
+Des agents de code OpenAI et DeepSeek dans le terminal, sous Linux et Windows. DeepSeek fonctionne en direct ou via Vercel AI Gateway. Lis un projet, fais proposer une modification, contrôle le diff et suis la consommation depuis une même conversation. L’interface et le guide sont en français.
 
 **[Installer ASCLII pour Windows x64](https://github.com/mertioz/asclii/releases/latest/download/asclii-setup-x64.exe)** · [ZIP portable](https://github.com/mertioz/asclii/releases/latest/download/asclii-windows-x64.zip) · [Versions et empreintes SHA-256](https://github.com/mertioz/asclii/releases/latest) · [Apache 2.0](LICENSE)
 
 ![Accueil animé sur fond noir carmin dans PowerShell](docs/apercu.png)
 
 [118 commandes et 140 alias](docs/commandes.md) · [Extensions locales](docs/extensions.md) · [Sources, compilation et tests](docs/developpement.md)
+
+## Contrôler ASCLII depuis Android
+
+[ASCLII Mobile](mobile/README.md) ouvre un terminal sur le PC depuis un téléphone Android associé. Le menu en haut à gauche donne accès aux conversations enregistrées. Touche le modèle en bas pour en changer, le profil pour choisir un agent, ou la barre oblique pour parcourir les commandes. Tu peux aussi saisir directement une demande ou une commande comme `/provider`, `/usage key` ou `/status`.
+
+L’application utilise le Wi-Fi local en priorité, puis un relais WebSocket si le PC est inaccessible en direct. Le PC doit rester éveillé avec la session Linux active. Les appels aux modèles, les commandes, les fichiers et les clés des fournisseurs restent gérés par le PC. Les échanges avec le téléphone sont chiffrés de bout en bout avec TLS 1.3 et deux certificats associés par ADB.
+
+Pour vérifier la liaison, lance `asclii mobile status` sur le PC. `asclii mobile off` arrête le service et désactive son lancement automatique. `asclii mobile on` le réactive. L’installation du CLI seul n’active aucun accès distant.
+
+## Linux et DeepSeek via Vercel
+
+Avec Python 3.12 ou plus récent, le module `venv` avec pip, Git et une session systemd utilisateur, lance `sh install-linux.sh` depuis la racine du dépôt. La copie installée dans `~/.local/opt/asclii` fonctionne indépendamment du dossier source. Le lanceur est `~/.local/bin/asclii`. Ce répertoire doit figurer dans ton PATH.
+
+1. Ouvre un terminal dans le projet à examiner et tape `asclii`.
+2. Dans ASCLII, tape `/connect vercel`. Colle ta [clé Vercel AI Gateway](https://vercel.com/docs/ai-gateway/authentication-and-byok) uniquement dans le champ masqué. Le CLI vérifie les crédits et les droits de ta clé dans le catalogue Vercel, sans lancer de génération. Le modèle initial est **DeepSeek V4.1 Flash**.
+3. Vérifie la connexion avec `/doctor online` et ouvre `/models`. Sélectionne Flash avec `/model vercel/deepseek-v4.1-flash`. Le modèle Pro exige une clé qui l’autorise.
+4. Essaie `/quick Réponds simplement OK`. Cette demande utilise tes crédits. Les droits et le coût exact dépendent du compte et du modèle dans AI Gateway.
+
+Sur Linux, la clé Vercel est conservée dans le trousseau du bureau si `/usr/bin/secret-tool` et Secret Service sont disponibles. Pour une clé temporaire, utilise `/connect vercel session` dans le terminal interactif. La variable `AI_GATEWAY_API_KEY` est prioritaire au prochain lancement. `/logout vercel` supprime la clé locale. Les clés des accès directs OpenAI et DeepSeek restent temporaires sur Linux, sauf si tu définis les variables correspondantes.
+
+Les conversations Linux sont conservées sans chiffrement applicatif dans `~/.local/share/asclii` par défaut. Les outils de commande utilisent PowerShell si `pwsh` est installé, sinon Bash ou `/bin/sh`. Ils s’exécutent avec les droits de ton compte.
+
+La passerelle utilise [Responses](https://vercel.com/docs/ai-gateway/sdks-and-apis/responses) avec les identifiants `deepseek/…`. Le préfixe local `vercel/` distingue la passerelle de l’accès direct. `/usage` compte les tokens sans appliquer le tarif de DeepSeek direct. Privilégie `/budget tokens` pour ce fournisseur. La recherche native `/web` et les options réservées à OpenAI sont indisponibles via cette intégration.
+
+### Vérifier les droits de ta clé Vercel
+
+`/profile vercel` affiche la portée détectée. Une clé limitée au [Token Pass](https://vercel.com/docs/ai-gateway/token-pass/models-and-routing) ne propose que les variantes DeepSeek V4.1 Flash éligibles, actuellement le modèle courant et les versions 1017 et 1214. Une clé standard sur une équipe abonnée peut aussi consommer des crédits AI Gateway. ASCLII utilise les décisions du [catalogue authentifié](https://vercel.com/docs/ai-gateway/sdks-and-apis/rest-api#list-models) pour distinguer ces cas.
+
+Le cache des droits dure 15 minutes par clé. Force une vérification avec `/models refresh` ou `/doctor online`. Les variantes refusées sont également bloquées avec `-m`, `/model` et à la reprise d’une conversation. Si Vercel ne confirme aucun modèle disponible, aucun message n’est envoyé. Dans un ancien fil Fast, utilise `/model flash` pour continuer.
+
+Pour chaque nouvel appel, le CLI distingue la sélection, le modèle déclaré par la réponse et les [indications de routage de Vercel](https://vercel.com/docs/ai-gateway/observability-and-spend/response-metadata). Consulte `/status`, `/usage last` ou `/timeline 2` pour le deuxième tour. Les champs absents restent non confirmés. En JSON, les événements `vercel_route` et le tableau `routes` de l’événement final donnent le détail des appels. Le champ `model` de l’événement final reste le modèle demandé.
+
+### Mises à jour Linux
+
+Le minuteur utilisateur `asclii-update.timer` consulte la [dernière publication stable](https://github.com/mertioz/asclii/releases/latest) toutes les 15 minutes tant que ta session systemd est active, même si le CLI est fermé. Un changement de la branche principale seul ne déclenche aucune installation.
+
+- `/update` ou `asclii update` vérifie immédiatement la dernière publication et installe toute version stable plus récente.
+- `/update check` vérifie sans installer. `/update status` affiche le dernier résultat. `/update off` et `/update on` suspendent ou réactivent les contrôles automatiques.
+- Chaque nouvelle version est installée depuis le tag GitHub correspondant dans un environnement isolé. Le lanceur change de version après vérification du démarrage et de la présence du support Linux et Vercel. Relance `asclii` pour l'utiliser. Le dossier source et les sessions en cours sont préservés.
 
 ## Installation sous Windows
 
@@ -33,7 +72,7 @@ asclii
 
 Le raccourci du menu Démarrer ouvre ASCLII dans Documents. Utilise `/cd "C:\Projets\Mon app"` en adaptant le chemin, ou lance `asclii -C "C:\Projets\Mon app"` depuis PowerShell.
 
-### Mises à jour automatiques
+### Mises à jour automatiques sous Windows
 
 La version installée vérifie [les publications stables de mertioz/asclii](https://github.com/mertioz/asclii/releases) à l’ouverture du terminal interactif et toutes les six heures. Un contrôle récent est partagé entre les fenêtres. La vérification se fait en arrière-plan, sans clé API ni contenu du projet.
 
@@ -73,6 +112,9 @@ Le **profil équilibré** est actif à l’installation. Il conserve le modèle 
 | --- | --- |
 | `/context Vérifie le fichier @src/main.py` | Préparer localement une estimation de cette demande, sans l’envoyer. |
 | `/usage` ou `/cost` | Voir les tokens mesurés, les lectures et écritures du cache, le coût estimé et les sous-agents. |
+| `/usage key` | Voir les tokens et le coût en dollars de la clé active sur tous les projets conservés. Avec Vercel, voir aussi le solde partagé du Token Pass. |
+| `/usage keys` | Lister les identifiants locaux des clés et leurs totaux. |
+| `/usage key identifiant` | Choisir une clé dans cette liste, sans saisir son secret. |
 | `/usage last` | Examiner le dernier appel direct enregistré avec ses détails. |
 | `/usage project` ou `/usage all` | Additionner les appels conservés localement, sans compter deux fois les agents. Dans PowerShell, `asclii usage` affiche le projet courant et `asclii usage --all` tous les dossiers. |
 | `/quick Explique cette syntaxe` | Faire une demande API isolée, sans consignes du projet, historique ni outils. Elle n’est pas remise dans le contexte ordinaire. Les fichiers que tu joins explicitement restent fournis. |
@@ -102,6 +144,10 @@ Les réponses longues des modèles compatibles peuvent déclencher une [compacti
 Si la tâche peut attendre, `/background 2h Relis les dernières modifications` ou `/background 8h Prépare une analyse du projet` choisit une [fenêtre différée](https://developers.openai.com/api/docs/guides/background#use-discounted-completion-windows) au tarif Standard pour cette tâche. Les modèles éligibles incluent Astra 6.3, Astra 6.2, Sol 6.2, Terra 6.1 et Luna 6. Le délai vise la réponse initiale et peut inclure une file d’attente. Le service peut stocker temporairement la demande. `/window 2h` ou `/window 8h` applique ce choix aux prochains tours de la session, `/window soonest` le retire. `/fast on` et les fenêtres différées sont incompatibles. Les outils locaux ont besoin du CLI pour continuer.
 
 ### Lire les mesures
+
+Dans ton terminal, utilise `asclii usage key` pour la clé active ou `asclii usage keys` pour retrouver une ancienne clé. Le CLI calcule un identifiant local à partir du fournisseur et de la clé. Les appels antérieurs à ce suivi restent séparés quand leur clé ne peut pas être établie. La suppression d’une session retire ses mesures locales. Les autres appareils et applications ne sont pas inclus.
+
+Pour Vercel, ASCLII utilise le montant déclaré dans les [métadonnées de la réponse](https://vercel.com/docs/ai-gateway/observability-and-spend/response-metadata). Si le coût manque, le total est indiqué comme partiel ou indisponible. Pour les autres fournisseurs, le coût reste une estimation locale. Avec la clé Vercel active, `/usage key` interroge aussi `/v1/credits` sans génération. Les dollars du Token Pass concernent l’ensemble de l’équipe pour le cycle en cours et sont affichés séparément du relevé par clé.
 
 `/context` estime le volume de texte local à partir de sa taille UTF-8. Les images, le contenu chiffré et le formatage interne du modèle échappent à cette estimation. Les compteurs de `/usage` s’appuient sur les champs `usage` reçus. Les tokens de raisonnement sont déjà inclus dans la sortie et les lectures et écritures de cache sont comptées séparément. Les estimations en dollars utilisent le [barème public OpenAI](https://developers.openai.com/api/docs/pricing) du 15 décembre 2026 pour les modèles texte référencés. Elles peuvent inclure les recherches web facturables déclarées par le fournisseur. Les médias, options régionales, remises particulières, taxes et générations non confirmées peuvent manquer. [La consommation du projet](https://platform.openai.com/usage) est la référence.
 
@@ -154,11 +200,11 @@ Si ta police ne rend pas les motifs en points, essaie `/tui ascii`. `/tui rich` 
 
 ## Choisir un modèle
 
-OpenAI est proposé au premier démarrage. `/provider` ouvre la liste des fournisseurs. `/provider deepseek` et `/provider openai` changent directement de fournisseur. Un changement de fournisseur ouvre **un nouveau fil**, sans transférer l’ancien historique ni les pièces jointes. `/sessions` et `/resume` restaurent le fil avec le bon fournisseur. Les consignes `AGENTS.md` et les notes `/memory` du projet restent communes aux fournisseurs.
+OpenAI est proposé au premier démarrage. `/provider` ouvre la liste des fournisseurs. `/provider deepseek`, `/provider vercel` et `/provider openai` changent directement de fournisseur. Un changement de fournisseur ouvre **un nouveau fil**, sans transférer l’ancien historique ni les pièces jointes. `/sessions` et `/resume` restaurent le fil avec le bon fournisseur. Les consignes `AGENTS.md` et les notes `/memory` du projet restent communes aux fournisseurs.
 
-Chaque fournisseur utilise sa propre clé. Le catalogue est mis en cache 15 minutes par fournisseur et clé, avec séparation des projets et organisations OpenAI. `/models refresh` force le rafraîchissement. `/models all` affiche le catalogue hors ligne du fournisseur actif.
+Chaque fournisseur utilise sa propre clé. Le catalogue est mis en cache 15 minutes par fournisseur et clé, avec séparation des projets et organisations OpenAI. `/models refresh` force le rafraîchissement. `/models all` affiche le catalogue hors ligne du fournisseur actif. Avec une clé Vercel, cette commande respecte également les droits de la clé.
 
-### DeepSeek
+### DeepSeek en accès direct
 
 | Identifiant | Version de référence au 15 décembre 2026 | Entrées |
 | --- | --- | --- |
@@ -312,7 +358,7 @@ Sélectionne OpenAI avec `/provider openai` pour les fonctions spécialisées su
 
 ## Différences avec Codex et Kilo
 
-Les noms et alias permettent de retrouver les habitudes de terminal. ASCLII s’authentifie auprès d’OpenAI ou de DeepSeek avec ta clé. Les services de compte de Codex et Kilo restent séparés.
+Les noms et alias permettent de retrouver les habitudes de terminal. ASCLII s’authentifie auprès d’OpenAI, de DeepSeek ou de Vercel AI Gateway avec ta clé. Les services de compte de Codex et Kilo restent séparés.
 
 | Commandes | Comportement d’ASCLII |
 | --- | --- |

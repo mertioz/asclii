@@ -21,21 +21,21 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | Commande | Fonction | Alias |
 | --- | --- | --- |
 | `/budget [nombre \| tokens N \| usd montant \| off]` | Régler les pauses par appels, tokens et coût estimé de cette session | `/max-steps` |
-| `/connect [openai \| deepseek] [session \| status \| --stdin]` | Connecter OpenAI ou DeepSeek en saisie masquée | `/login` `/auth` `/key` |
+| `/connect [openai \| deepseek \| vercel] [session \| status \| --stdin]` | Connecter OpenAI, DeepSeek ou Vercel AI Gateway en saisie masquée | `/login` `/auth` `/key` |
 | `/daybreak [blue \| off \| status]` | Choisir le programme OpenAI autorisé pour le projet | — |
 | `/eco [on \| off \| status]` | Réduire le contexte et l’effort automatique sans changer de modèle | `/economy` |
 | `/effort [auto \| none \| minimal \| low \| medium \| high \| xhigh \| max \| persistent]` | Régler l’effort du modèle | `/reasoning` `/variant` `/variants` `/think` |
 | `/fast [on \| off]` | Activer le niveau de service Fast facturé par OpenAI | — |
-| `/logout [openai \| deepseek]` | Oublier la clé du fournisseur choisi | `/disconnect` |
+| `/logout [openai \| deepseek \| vercel]` | Oublier la clé du fournisseur choisi | `/disconnect` |
 | `/model [identifiant [effort] \| list \| all \| info \| refresh \| search texte]` | Choisir un modèle ou parcourir le catalogue de la clé | `/models` |
 | `/persistent [on \| off \| status]` | Activer le raisonnement Persistent natif d’Astra | `/persist` |
-| `/profile [openai \| deepseek]` | Voir le fournisseur et la connexion | `/me` `/whoami` `/account` |
-| `/provider [openai \| deepseek]` | Choisir OpenAI ou DeepSeek | `/providers` |
+| `/profile [openai \| deepseek \| vercel]` | Voir le fournisseur et la connexion | `/me` `/whoami` `/account` |
+| `/provider [openai \| deepseek \| vercel]` | Choisir OpenAI, DeepSeek ou Vercel AI Gateway | `/providers` |
 | `/remote [on \| off]` | Exécuter les tours Responses en arrière-plan chez OpenAI | — |
 | `/status` | Afficher le contexte et les réglages de la session | `/info` |
 | `/teams [org-id [proj_id] \| reset]` | Choisir les en-têtes organisation et projet OpenAI | `/team` `/org` `/orgs` `/project` |
 | `/thinking [on \| off \| effort]` | Régler la réflexion DeepSeek ou les synthèses de raisonnement OpenAI | `/toggle-thinking` |
-| `/usage [last \| all \| project]` | Voir le coût indicatif, les tokens et les lectures et écritures du cache | `/cost` `/stats` `/tokens` `/limits` |
+| `/usage [last \| all \| project \| key [identifiant] \| keys]` | Voir le coût indicatif, les tokens et les lectures et écritures du cache | `/cost` `/stats` `/tokens` `/limits` |
 | `/window [soonest \| 2h \| 8h]` | Choisir une fenêtre différée OpenAI pour les tâches compatibles | `/delai` |
 
 ## Agents
@@ -67,7 +67,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 
 | Commande | Fonction | Alias |
 | --- | --- | --- |
-| `/bg commande` | Lancer une commande PowerShell en arrière-plan | — |
+| `/bg commande` | Lancer une commande shell en arrière-plan | — |
 | `/cd chemin` | Ouvrir un autre dossier ou y déplacer la discussion | `/move` |
 | `/context [demande à simuler]` | Estimer localement le prochain contexte et voir sa répartition | `/attachments` `/estimate` |
 | `/daemon [start \| stop \| status]` | Contrôler les processus d’arrière-plan de cette instance | — |
@@ -83,7 +83,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/pwd` | Afficher le dossier actif | `/cwd` |
 | `/read chemin` | Afficher un fichier texte numéroté | `/cat` |
 | `/search texte` | Chercher du texte dans le projet | `/grep` `/find` |
-| `/shell commande` | Exécuter une commande PowerShell explicite | `/run` `/terminal` |
+| `/shell commande` | Exécuter une commande shell explicite | `/run` `/terminal` |
 | `/stop [pid \| all]` | Arrêter les terminaux lancés ici | `/kill` |
 | `/worktree [list \| add nom \| open chemin]` | Lister, ouvrir ou créer un worktree Git | — |
 
@@ -140,7 +140,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/statusline [agent model mode permissions tokens cwd branch id \| off \| reset]` | Configurer les champs de la ligne d’état | — |
 | `/theme [nom \| #RRGGBB [#RRGGBB] \| mix teinte1 teinte2 \| save nom \| delete nom \| list \| reset]` | Prévisualiser les couleurs et composer un duo | `/themes` `/color` `/colors` |
 | `/timestamps [on \| off]` | Afficher l’heure des événements | `/toggle-timestamps` |
-| `/title [texte avec {project} {agent} {model} \| off \| reset]` | Définir le titre de la fenêtre PowerShell | — |
+| `/title [texte avec {project} {agent} {model} \| off \| reset]` | Définir le titre de la fenêtre du terminal | — |
 | `/tui [rich \| ascii \| plain]` | Changer l’affichage du terminal | — |
 | `/veille` | Voir le lys en pleine floraison et ses métamorphoses | `/idle` `/screensaver` |
 | `/vim [on \| off]` | Basculer entre l’édition Vim et Emacs | — |
@@ -149,7 +149,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 
 | Commande | Fonction | Alias |
 | --- | --- | --- |
-| `/hooks [add before\|after commande \| enable \| disable \| remove événement]` | Configurer les commandes PowerShell avant ou après un tour | — |
+| `/hooks [add before\|after commande \| enable \| disable \| remove événement]` | Configurer les commandes shell avant ou après un tour | — |
 | `/mcp [add nom cible \| connect nom \| login nom VARIABLE \| tools \| call nom outil {…} \| disconnect nom \| remove nom]` | Gérer des serveurs MCP stdio ou HTTPS | `/mcps` `/apps` `/connectors` |
 | `/memories [add texte \| remove n \| on \| off \| clear]` | Gérer les notes locales de ce projet | `/memory` `/remember` |
 | `/plugins [enable nom \| disable nom]` | Gérer les extensions Markdown locales | `/plugin` |

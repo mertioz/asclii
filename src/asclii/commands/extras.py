@@ -52,7 +52,7 @@ def help_command(a, arg, key):
     )
     for group, rows in groups.items():
         a.ui.table((group, "Action"), rows, kind="help")
-    a.ui.info("/help nom pour les arguments · / pour filtrer · @fichier pour joindre · ! pour PowerShell")
+    a.ui.info("/help nom pour les arguments · / pour filtrer · @fichier pour joindre · ! pour shell")
 
 
 @command("exit", "Système", "Quitter et conserver la session", "quit q bye")
@@ -183,7 +183,7 @@ def plugins(a, arg, key):
 @command(
     "hooks",
     GROUP,
-    "Configurer les commandes PowerShell avant ou après un tour",
+    "Configurer les commandes shell avant ou après un tour",
     "",
     "[add before|after commande | enable | disable | remove événement]",
 )

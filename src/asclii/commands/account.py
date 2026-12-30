@@ -9,7 +9,7 @@ import zipfile
 
 from .. import __version__
 from ..common import Problem, identifier, short_path, switch, timestamp
-from ..meter import PRICE_DATE, WINDOWS, dollars, limits, merged, model_name
+from ..meter import PRICE_DATE, WINDOWS, dollars, limits, merged, model_name, precise_dollars
 from ..models import (
     CATALOG,
     DEEPSEEK,
@@ -17,6 +17,7 @@ from ..models import (
     MODELS,
     PROVIDERS,
     SNAPSHOTS,
+    VERCEL,
     catalog,
     efforts,
     is_astra,
@@ -30,6 +31,7 @@ from ..models import (
 )
 from ..processes import shell_exe
 from ..provider import APIError, make_client
+from ..vercel import last_route, pass_balance, route_summary
 from . import command
 
 GROUP = "Fournisseurs"
@@ -38,9 +40,9 @@ GROUP = "Fournisseurs"
 @command(
     "connect",
     GROUP,
-    "Connecter OpenAI ou DeepSeek en saisie masquée",
+    "Connecter OpenAI, DeepSeek ou Vercel AI Gateway en saisie masquée",
     "login auth key",
-    "[openai | deepseek] [session | status | --stdin]",
+    "[openai | deepseek | vercel] [session | status | --stdin]",
 )
 def connect(a, arg, key):
     parts = arg.lower().split()
@@ -53,7 +55,7 @@ def connect(a, arg, key):
         a.idle()
     vault = a.store.vaults[target]
     name = PROVIDERS[target]
-    temporary = parts == ["session"] or os.name != "nt"
+    temporary = parts == ["session"] or not vault.can_save
     if parts == ["--stdin"]:
         if sys.stdin.isatty():
             raise Problem("Utilise /connect pour une saisie masquée.")
@@ -62,10 +64,14 @@ def connect(a, arg, key):
         detail = (
             "Cette session seulement."
             if temporary
+            else "Enregistrement dans le trousseau Linux. /connect vercel session pour cette session seulement."
+            if vault.keyring
             else f"Enregistrement chiffré par Windows. /connect {target} session pour une connexion temporaire."
         )
         address = (
-            "https://platform.deepseek.com/api_keys"
+            "https://vercel.com/docs/ai-gateway/authentication-and-byok"
+            if target == "vercel"
+            else "https://platform.deepseek.com/api_keys"
             if target == "deepseek"
             else "https://platform.openai.com/api-keys"
         )
@@ -80,13 +86,15 @@ def connect(a, arg, key):
         return
     if len(token) < 12 or any(c.isspace() for c in token):
         raise Problem("Clé trop courte ou contenant des espaces.")
+    if token.startswith("vck_") and target != "vercel":
+        raise Problem("Utilise /connect vercel pour une clé AI Gateway.")
     trial = make_client(target, token, a.cfg, transport=a.client.transport)
     a.ui.busy("Validation de la clé · " + name)
     try:
         try:
             models, _ = catalog(trial, a.store.home, verify=True)
         except APIError as ex:
-            if ex.status != 403:
+            if ex.status != 403 or target == "vercel":
                 raise
             a.ui.stop_busy()
             if not a.ui.confirm(
@@ -95,7 +103,10 @@ def connect(a, arg, key):
                 raise
             models = []
         vault.save(token, temporary)
-        a.client_for(target).key = token
+        if target == "vercel":
+            a.client_for(target).use_verified_access(trial)
+        else:
+            a.client_for(target).key = token
         a.select_provider(target, remember=not temporary)
         a.models_seen = sort_models(models, a.s.model, a.cfg.recent_models)
         a.ui.secret = token
@@ -107,19 +118,25 @@ def connect(a, arg, key):
         if models
         else "Clé restreinte enregistrée sans vérification."
     )
+    if target == "vercel":
+        a.ui.info(a.client.access().label)
     if models and a.s.model not in models:
         a.ui.warn(
             f"{a.s.model} ne figure pas dans le catalogue de cette clé. Choisis un modèle avec /models."
         )
+    if temporary:
+        a.ui.info("Clé temporaire, oubliée en quittant ce processus.")
     if os.getenv(vault.env):
         a.ui.info(f"Au prochain lancement, {vault.env} aura la priorité.")
 
 
-@command("logout", GROUP, "Oublier la clé du fournisseur choisi", "disconnect", "[openai | deepseek]")
+@command(
+    "logout", GROUP, "Oublier la clé du fournisseur choisi", "disconnect", "[openai | deepseek | vercel]"
+)
 def logout(a, arg, key):
     target = arg.lower() or a.client.provider
     if target not in PROVIDERS:
-        raise Problem("Utilise /logout, /logout openai ou /logout deepseek.")
+        raise Problem("Utilise /logout, /logout openai, /logout deepseek ou /logout vercel.")
     vault = a.store.vaults[target]
     vault.forget()
     if target in a.clients:
@@ -134,7 +151,13 @@ def logout(a, arg, key):
         a.ui.warn(f"{vault.env} reste définie dans le terminal parent.")
 
 
-@command("provider", GROUP, "Choisir OpenAI ou DeepSeek", "providers", "[openai | deepseek]")
+@command(
+    "provider",
+    GROUP,
+    "Choisir OpenAI, DeepSeek ou Vercel AI Gateway",
+    "providers",
+    "[openai | deepseek | vercel]",
+)
 def provider(a, arg, key):
     target = arg.lower()
     if not target:
@@ -154,18 +177,26 @@ def provider(a, arg, key):
 
 
 @command(
-    "profile", GROUP, "Voir le fournisseur et la connexion", "me whoami account", "[openai | deepseek]"
+    "profile",
+    GROUP,
+    "Voir le fournisseur et la connexion",
+    "me whoami account",
+    "[openai | deepseek | vercel]",
 )
 def profile(a, arg, key):
     target = arg.lower() or a.client.provider
     if target not in PROVIDERS:
-        raise Problem("Fournisseur inconnu. Choisis openai ou deepseek.")
+        raise Problem("Fournisseur inconnu. Choisis openai, deepseek ou vercel.")
     rows = [("Fournisseur", PROVIDERS[target]), ("Clé", a.store.vaults[target].source())]
     if target == "openai":
         rows += [
             ("Organisation", a.cfg.organization or "Celle de la clé"),
             ("Projet", a.cfg.project or "Celui de la clé"),
         ]
+    if target == "vercel":
+        client = a.client_for(target)
+        if client.key:
+            rows.append(("Portée", client.access().label))
     rows.append(("Modèle", a.s.model if target == a.client.provider else preferred_model(target, a.cfg)))
     a.ui.table(("Paramètre", "Valeur"), rows)
 
@@ -205,7 +236,11 @@ def model_line(name):
         for y in (
             x.get("name") or ENDPOINTS[x["api"]],
             "vision" if x.get("vision") else "",
-            "1M" if name in DEEPSEEK else f"{x['window'] // 1000}k" if x.get("window") else "",
+            "1M"
+            if name in DEEPSEEK or name in VERCEL
+            else f"{x['window'] // 1000}k"
+            if x.get("window")
+            else "",
             "Persistent" if is_astra(name) else "outils" if x.get("tools") else "",
             "retiré" if x.get("retired") else "déprécié" if x.get("deprecated") else "",
         )
@@ -226,7 +261,7 @@ def list_models(a, *, show=False, all_models=False, cache=False, query="", force
     finally:
         a.ui.stop_busy()
     ids = sort_models(ids, a.s.model, a.cfg.recent_models)
-    if a.client.key and not all_models:
+    if a.client.key and (not all_models or a.client.provider == "vercel"):
         a.models_seen = ids
     if query:
         ids = [i for i in ids if query.casefold() in i.casefold() + " " + model_line(i).casefold()]
@@ -262,10 +297,12 @@ def model(a, arg, key):
             query=arg[7:].strip() if arg.startswith("search ") else "",
         )
     if arg == "info" or arg.startswith("info "):
-        target = normalize(arg[5:]) if len(arg) > 5 else a.s.model
+        target = normalize(arg[5:], a.client.provider) if len(arg) > 5 else a.s.model
         a.ui.heading(target)
         a.ui.info(model_line(target))
         a.ui.info("Efforts · " + "  ".join(efforts(target)))
+        if provider_for(target) == "vercel":
+            a.ui.info("https://vercel.com/ai-gateway/models/" + target.replace("vercel/", "deepseek/"))
         if target in DEEPSEEK:
             a.ui.info("https://api-docs.deepseek.com/quick_start/pricing/")
         if target in MODELS or target in SNAPSHOTS:
@@ -286,12 +323,17 @@ def model(a, arg, key):
         "persistent",
     ):
         arg, variant = parts
-    name = normalize(arg)
+    name = normalize(arg, a.client.provider)
     if model_info(name).get("retired"):
         a.ui.warn("Modèle retiré du catalogue actif. La clé risque de refuser cet identifiant.")
     if variant == "persistent" and not is_astra(name):
         raise Problem("Persistent nécessite gpt-6.3-astra.")
-    if provider_for(name) == a.client.provider and a.models_seen and name not in a.models_seen:
+    if (
+        a.client.provider != "vercel"
+        and provider_for(name) == a.client.provider
+        and a.models_seen
+        and name not in a.models_seen
+    ):
         a.ui.warn("Identifiant absent du dernier catalogue de ta clé. Tu peux tout de même l’essayer.")
     if is_astra(name) and variant != "persistent" and len(parts) == 2 and parts[-1] in efforts(name):
         a.s.persistent = False
@@ -413,6 +455,23 @@ def remote(a, arg, key):
     )
 
 
+def vercel_rows(a, *, last=False):
+    if a.client.provider != "vercel":
+        return []
+    rows = []
+    if not last and a.client.key:
+        access = a.client.access(local=True)
+        rows.append(("Portée", access.label if access else "À vérifier avec /doctor online"))
+        if access and a.s.model not in access.ids:
+            rows.append(("Sélection", "Modèle indisponible pour cette clé · utilise /models"))
+    route = last_route(a.s)
+    if route:
+        rows.append(("Dernière réponse", route_summary(route)))
+        if route["generation_id"]:
+            rows.append(("Génération Vercel", route["generation_id"]))
+    return rows
+
+
 @command("status", GROUP, "Afficher le contexte et les réglages de la session", "info")
 def status(a, arg, key):
     s = a.s
@@ -425,13 +484,16 @@ def status(a, arg, key):
             ("Git", a.branch or "hors dépôt"),
             ("Fournisseur", a.client.name),
             ("Clé", a.vault.source()),
-            ("Modèle", s.model + " · " + model_line(s.model)),
+            ("Modèle sélectionné", s.model + " · " + model_line(s.model)),
+            *vercel_rows(a),
             ("Agent", s.agent),
             ("Autorisations", a.permission if a.toolbox().can_write else "lecture seule"),
             ("Raisonnement", "Persistent · 24 h" if s.persistent else s.effort),
             (
                 "Service",
-                "DeepSeek · tarif horaire"
+                "Vercel AI Gateway"
+                if a.client.provider == "vercel"
+                else "DeepSeek · tarif horaire"
                 if a.client.provider == "deepseek"
                 else "Fast"
                 if s.fast
@@ -440,7 +502,7 @@ def status(a, arg, key):
                 else "défaut du projet",
             ),
             ("Contexte", "Éco" if a.cfg.optimization == "eco" else "Équilibré"),
-            ("Fenêtre", "immédiate" if a.client.provider == "deepseek" else s.completion_window),
+            ("Fenêtre", "immédiate" if a.client.provider != "openai" else s.completion_window),
             ("Recherche web", "oui" if a.cfg.search else "non"),
             ("Tours", len(s.turns)),
             ("Tokens", s.usage_total()["input"] + s.usage_total()["output"]),
@@ -503,16 +565,111 @@ def window(a, arg, key):
         a.ui.info("Exécution dès que possible.")
 
 
+def price_summary(counters):
+    count = counters.get("requests", 0)
+    missing = counters.get("unpriced", 0)
+    if not count or missing == count:
+        return "indisponible"
+    value = precise_dollars(counters["nanousd"])
+    if missing:
+        value += " (partiel)"
+    return value
+
+
+def key_usage(a, arg):
+    active = a.client.usage_id
+    totals, legacy = a.store.key_usage_index()
+    if arg == "keys":
+        if active:
+            totals.setdefault(active, {})
+        rows = []
+        for name, usage in sorted(totals.items()):
+            rows.append(
+                (
+                    name + (" · active" if name == active else ""),
+                    usage.get("requests", 0),
+                    usage.get("input", 0) + usage.get("output", 0),
+                    price_summary(usage),
+                )
+            )
+        for provider, old in sorted(legacy.items()):
+            rows.append(
+                (provider + " · sans attribution", old["requests"], old["input"] + old["output"], "—")
+            )
+        if rows:
+            a.ui.table(("Identifiant local", "Appels", "Tokens", "Coût USD"), rows, kind="usage_keys")
+        else:
+            a.ui.info("Aucune clé active ou utilisation enregistrée.")
+        a.ui.info("Utilise /usage key suivi de l’identifiant local. Ne colle jamais de clé API.")
+        return
+
+    selected = arg.removeprefix("key").strip() or active
+    if not selected:
+        raise Problem("Connecte un fournisseur ou sélectionne un identifiant dans /usage keys.")
+    if selected != active and selected not in totals:
+        raise Problem("Identifiant local inconnu. Consulte /usage keys, sans saisir de clé API.")
+    provider = selected.split("-", 1)[0]
+    old = legacy.get(provider)
+    u = totals.get(selected, {})
+    rows = [
+        ("Identifiant local", selected),
+        ("Appels attribués", u.get("requests", 0)),
+        ("Entrée", u.get("input", 0)),
+        ("  dont cache lu", u.get("cached", 0)),
+        ("Sortie", u.get("output", 0)),
+        ("  dont raisonnement", u.get("reasoning", 0)),
+        ("Total des tokens", u.get("input", 0) + u.get("output", 0)),
+        ("Coût déclaré par Vercel" if provider == "vercel" else "Coût estimé", price_summary(u)),
+    ]
+    if not u.get("requests"):
+        rows = [rows[0], ("Suivi local", "Aucun appel attribué à cette clé pour le moment")]
+    if u.get("unpriced"):
+        rows.append(("Appels sans coût connu", u["unpriced"]))
+    if u.get("missing_usage"):
+        rows.append(("Appels sans relevé de tokens", u["missing_usage"]))
+    a.ui.table(("Clé · sessions locales conservées", "Mesure"), rows, kind="usage")
+    if old:
+        a.ui.info(
+            f"Historique {PROVIDERS[provider]} non attribué · {old['requests']} appel(s), "
+            f"{old['input']} en entrée et {old['output']} en sortie, soit {old['input'] + old['output']} tokens exclus du total par clé."
+        )
+    balance = None
+    if provider == "vercel" and selected == active:
+        try:
+            credits = a.client.request("GET", "credits", timeout=12)
+            balance = pass_balance(credits)
+            if balance:
+                a.ui.table(
+                    ("Token Pass · équipe, cycle en cours", "USD"),
+                    [
+                        (label, precise_dollars(balance[k]))
+                        for label, k in [
+                            ("Consommé", "used"),
+                            ("Restant", "remaining"),
+                            ("Crédit initial", "granted"),
+                        ]
+                    ],
+                    kind="token_pass",
+                )
+            elif credits.get("token_pass") is not None:
+                a.ui.info("Solde Token Pass momentanément indisponible.")
+        except Problem:
+            a.ui.warn("Solde Vercel inaccessible. Seules les mesures locales sont affichées.")
+    a.ui.emit("key_meter", key_id=selected, usage=u, unattributed=old, team_pass_nanousd=balance)
+
+
 @command(
     "usage",
     GROUP,
     "Voir le coût indicatif, les tokens et les lectures et écritures du cache",
     "cost stats tokens limits",
-    "[last | all | project]",
+    "[last | all | project | key [identifiant] | keys]",
 )
 def usage(a, arg, key):
+    if arg in ("key", "keys") or arg.startswith("key "):
+        return key_usage(a, arg)
     if arg not in ("", "last", "all", "project"):
-        raise Problem("Choisis /usage, /usage last, /usage project ou /usage all.")
+        raise Problem("Choisis /usage, /usage last, /usage project, /usage all, /usage key ou /usage keys.")
     pending = 0
     if arg in ("all", "project"):
         records, pending = a.store.usage_index(a.s.root if arg == "project" else None)
@@ -547,10 +704,19 @@ def usage(a, arg, key):
         ("Total des tokens", u["input"] + u["output"]),
         ("Recherches web déclarées", u.get("web_calls", 0)),
         (
-            "Coût estimé" + (" partiel" if missing else ""),
-            dollars(cost) if u["requests"] > missing else "non disponible",
+            (
+                "Coût déclaré"
+                if u.get("reported_prices") and u["reported_prices"] == u["requests"] - missing
+                else "Coût estimé"
+            )
+            + (" partiel" if missing else ""),
+            (precise_dollars(cost) if u.get("reported_prices") else dollars(cost))
+            if u["requests"] > missing
+            else "non disponible",
         ),
     ]
+    if arg == "last":
+        rows.extend(vercel_rows(a, last=True))
     if missing:
         rows.append(("Appels sans estimation", missing))
     if pending:
@@ -591,6 +757,8 @@ def usage(a, arg, key):
             estimate_usd=cost / 1_000_000_000 if u["requests"] > missing else None,
         )
     a.ui.info(f"Estimation locale au {PRICE_DATE} · barème texte, hors médias, options et taxes.")
+    if a.client.provider == "vercel" or arg in ("project", "all"):
+        a.ui.info("Vercel · tarifs variables, consulte le tableau de bord AI Gateway pour les coûts.")
     if a.client.provider == "deepseek" or arg in ("project", "all"):
         a.ui.info(
             "DeepSeek · heures UTC, hors exceptions des jours fériés chinois · https://platform.deepseek.com/usage"
@@ -613,7 +781,7 @@ def update(a, arg, key):
         a.updates.wake.set()
         if arg == "on" and not a.updates.root:
             a.ui.info(
-                "L’installation Windows active les mises à jour automatiques. La copie de développement reste indépendante."
+                "La version installée active les mises à jour automatiques. La copie de développement reste indépendante."
             )
         if arg == "on" and os.getenv("ASCLII_NO_UPDATE") == "1":
             a.ui.warn("ASCLII_NO_UPDATE=1 désactive la vérification pour ce lancement.")
@@ -632,11 +800,15 @@ def update(a, arg, key):
 
 
 def diagnostics(a):
+    vercel_catalog = " · ".join(VERCEL)
+    if a.client.provider == "vercel" and a.client.key:
+        access = a.client.access(local=True)
+        vercel_catalog = " · ".join(access.ids) if access else "À vérifier avec /doctor online"
     return [
         ("ASCLII", __version__),
         ("Python", platform.python_version()),
         ("Système", platform.system() + " " + platform.release()),
-        ("PowerShell", shell_exe()),
+        ("Shell", shell_exe()),
         ("Git", shutil.which("git") or "absent"),
         (
             "Commande",
@@ -649,7 +821,9 @@ def diagnostics(a):
         ("Clé", a.vault.source()),
         (
             "Catalogue",
-            " · ".join(DEEPSEEK)
+            vercel_catalog
+            if a.client.provider == "vercel"
+            else " · ".join(DEEPSEEK)
             if a.client.provider == "deepseek"
             else str(len(MODELS)) + " modèles + " + str(len(SNAPSHOTS)) + " versions · " + CATALOG["date"],
         ),
@@ -673,7 +847,12 @@ def diagnostics(a):
     "[online]",
 )
 def doctor(a, arg, key):
+    if arg == "online":
+        models = a.client.models()
     rows = diagnostics(a)
+    if a.client.provider == "vercel" and a.client.key:
+        access = a.client.access(local=True)
+        rows.append(("Portée", access.label if access else "À vérifier avec /doctor online"))
     if key == "debug-config":
         rows += [
             ("Fichier", str(a.store.home / "config.json")),
@@ -682,7 +861,6 @@ def doctor(a, arg, key):
             ("Modèle du tour", a.s.model),
         ]
     if arg == "online":
-        models = a.client.models()
         rows.append(
             (
                 "API en ligne",
@@ -703,7 +881,7 @@ def feedback(a, arg, key):
             "\n".join(
                 f"{k}  {v}"
                 for k, v in diagnostics(a)
-                if k not in ("PowerShell", "Git", "Commande", "Données", "Clé")
+                if k not in ("Shell", "Git", "Commande", "Données", "Clé")
             ),
         )
         if arg:

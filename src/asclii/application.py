@@ -10,7 +10,15 @@ from .context import expand_mentions
 from .engine import Engine
 from .extensions import AGENT_ALIASES, Extensions
 from .meter import guard, inherit_budget, limits
-from .models import is_astra, model_info, normalize, preferred_model, provider_for, validate_effort
+from .models import (
+    VERCEL_FLASH,
+    is_astra,
+    model_info,
+    normalize,
+    preferred_model,
+    provider_for,
+    validate_effort,
+)
 from .processes import Jobs, keep_awake
 from .provider import make_client
 from .state import Session, Store
@@ -55,16 +63,23 @@ class App:
                 token = vault.get()
             except (OSError, Problem, UnicodeError):
                 self.ui.warn(
-                    f"Le coffre Windows est illisible. Utilise /connect {provider} ou /logout {provider}."
+                    f"Le coffre de clés est illisible. Utilise /connect {provider} ou /logout {provider}."
                 )
                 vault.override = ""
                 token = ""
             self.clients[provider] = make_client(provider, token, self.cfg, transport=self.transport)
+        if provider == "vercel":
+            self.clients[provider].home = self.store.home
         return self.clients[provider]
 
     def select_provider(self, provider, *, remember=True):
         model = self.s.model if provider == self.client.provider else preferred_model(provider, self.cfg)
-        if provider != self.client.provider:
+        if provider == "vercel" and self.client_for(provider).key:
+            allowed = self.clients[provider].access().ids
+            if model not in allowed:
+                model = VERCEL_FLASH if VERCEL_FLASH in allowed else allowed[0]
+                self.ui.info(f"Modèle précédent indisponible pour cette clé. Sélection de {model}.")
+        if provider != self.client.provider or self.s.model != model:
             self.change_model(model, remember=remember)
         elif remember and self.cfg.model != model:
             self.cfg.model, self.cfg.effort = model, self.s.effort
@@ -141,6 +156,8 @@ class App:
         self.idle()
         name = normalize(model)
         validate_effort(name, effort)
+        if provider_for(name) == "vercel" and self.client_for("vercel").key:
+            self.clients["vercel"].check_model(name)
         if provider_for(name) != self.client.provider:
             # Ne jamais envoyer une conversation, un brouillon ou des pièces jointes
             # au nouveau fournisseur par simple changement de modèle.
@@ -206,7 +223,7 @@ class App:
         hook = self.cfg.hooks.get(event)
         if hook and hook.get("enabled") and self.permission != "read" and self.ui.interactive:
             cmd = hook["command"]
-            if self.ui.confirm(f"Hook {event} · exécuter dans PowerShell ?\n{cmd}"):
+            if self.ui.confirm(f"Hook {event} · exécuter dans le shell ?\n{cmd}"):
                 self.ui.tool_result(self.jobs.start(cmd, self.ws.root, self.cfg.shell_timeout))
 
     def ask(
@@ -227,6 +244,8 @@ class App:
         if self.ui.screen and text and not resume:
             self.ui.screen.add("user", self.ui.clean(text))
         self.client.require_key()
+        if self.client.provider == "vercel" and not resume:
+            self.client.check_model(self.s.model)
         if resume and not self.s.pending:
             raise Problem("Aucun tour en attente.")
         agent = self.s.pending["agent"] if resume else role or self.s.agent
@@ -265,7 +284,12 @@ class App:
             if result and not quick and self.ext.agents.get(agent, ("", "", False))[2]:
                 self.run_hook("after")
             if result:
-                self.ui.emit("done", session=self.s.id, model=self.s.model, usage=self.s.usage_total())
+                details = {}
+                if self.client.provider == "vercel" and self.s.turns:
+                    details["routes"] = self.s.turns[-1].get("routes", [])
+                self.ui.emit(
+                    "done", session=self.s.id, model=self.s.model, usage=self.s.usage_total(), **details
+                )
             return result
         finally:
             if self.s.pending:

@@ -81,7 +81,7 @@ def voice(a, arg, key):
         text, usage = transcribe(a.client, "gpt-transcribe", name, data)
     finally:
         a.ui.stop_busy()
-    a.s.account(usage, model="gpt-transcribe")
+    a.s.account(usage, model="gpt-transcribe", key_id=a.client.usage_id)
     a.saved()
     if a.ui.interactive:
         a.draft = a.ui.clean(text)

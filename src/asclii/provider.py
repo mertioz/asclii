@@ -9,14 +9,16 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from contextlib import contextmanager
+from dataclasses import asdict
 from typing import Any
 
 import httpx
 import truststore
 
 from . import __version__
-from .common import Problem, clip, redact, safe_text
-from .models import FLASH, is_astra, model_info, normalize, provider_for, validate_effort
+from .common import Problem, clip, fingerprint, load_json, redact, safe_text, write_json
+from .models import FLASH, is_astra, model_cache, model_info, normalize, provider_for, validate_effort
+from .vercel import Access
 
 API_ROOT = "https://api.openai.com/v1/"
 BUSY = {"queued", "in_progress", "cancelling"}
@@ -67,6 +69,13 @@ class ResponsesClient:
         self.rates = {}
 
     @property
+    def usage_id(self):
+        if not self.key:
+            return ""
+        digest = fingerprint(("asclii-usage\0" + self.provider + "\0" + self.key).encode())
+        return self.provider + "-" + digest[:16]
+
+    @property
     def headers(self) -> dict:
         self.require_key()
         h = {"Authorization": "Bearer " + self.key, "User-Agent": f"asclii/{__version__}"}
@@ -82,7 +91,7 @@ class ResponsesClient:
     def require_key(self):
         if not self.key:
             raise Problem(
-                f"Connecte {self.name} avec /connect {self.provider} ou définis {self.env} dans PowerShell."
+                f"Connecte {self.name} avec /connect {self.provider} ou définis {self.env} dans ton terminal."
             )
         if not self.key.isascii() or any(ord(c) < 33 or ord(c) > 126 for c in self.key):
             raise Problem("Clé invalide. Saisis uniquement la clé dans /connect.")
@@ -123,6 +132,12 @@ class ResponsesClient:
         if not re.fullmatch(r"[-a-zA-Z0-9_/]+", path) or path.startswith("/"):
             raise Problem("Route API invalide.")
         if self.provider == "deepseek" and (method, path) not in {("GET", "models"), ("POST", "responses")}:
+            raise Problem("Cette fonctionnalité nécessite /provider openai.")
+        if self.provider == "vercel" and (method, path) not in {
+            ("GET", "models"),
+            ("GET", "credits"),
+            ("POST", "responses"),
+        }:
             raise Problem("Cette fonctionnalité nécessite /provider openai.")
         headers = self.headers
         with self._lock:
@@ -193,6 +208,9 @@ class ResponsesClient:
     def response(self, body: dict, delta: Callable[[str], None]) -> dict:
         if provider_for(body.get("model", "")) != self.provider:
             raise Problem("Le modèle ne correspond pas au fournisseur connecté.")
+        return self._send(body, delta)
+
+    def _send(self, body: dict, delta: Callable[[str], None]) -> dict:
         if not body.get("stream"):
             return self.request("POST", "responses", json=body)
         with self._connection("POST", "responses", json=body) as resp:
@@ -223,6 +241,81 @@ class DeepSeek(ResponsesClient):
     name = "DeepSeek"
     root = "https://api.deepseek.com/"
     env = "DEEPSEEK_API_KEY"
+
+
+class Vercel(ResponsesClient):
+    provider = "vercel"
+    name = "Vercel AI Gateway"
+    root = "https://ai-gateway.vercel.sh/v1/"
+    env = "AI_GATEWAY_API_KEY"
+
+    home = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._catalog_lock = threading.Lock()
+        self._access = None
+        self._checked = 0
+        self._identity = ""
+
+    def access(self, *, refresh=False, local=False):
+        if not self.key and local:
+            return None
+        self.require_key()
+        with self._catalog_lock:
+            return self._get_access(refresh, local)
+
+    def _get_access(self, refresh, local):
+        identity = fingerprint(self.key.encode())
+        path = model_cache(self.home, self.key, "", "", self.provider) if self.home else None
+        if self._identity != identity:
+            self._identity, self._access, self._checked = identity, None, 0
+            if path and not refresh:
+                try:
+                    cached = load_json(path, {})
+                    self._checked = float(cached["checked"])
+                    self._access = Access.from_cache(cached)
+                except (OSError, ValueError, Problem, KeyError, TypeError, AttributeError):
+                    self._access = None
+        if not refresh and self._access and 0 <= time.time() - self._checked < 900:
+            return self._access
+        if local:
+            return None
+        self._access = None
+        if path:
+            path.unlink(missing_ok=True)
+        credits = self.request("GET", "credits", timeout=18)
+        payload = self.request("GET", "models", params={"include_availability": "true"}, timeout=18)
+        self._access = Access.parse(payload, credits)
+        self._checked = time.time()
+        if path:
+            write_json(path, {"checked": self._checked, **asdict(self._access)})
+        return self._access
+
+    def models(self):
+        return list(self.access(refresh=True).ids)
+
+    def use_verified_access(self, trial):
+        # Une reconnexion avec la même clé doit aussi actualiser les droits en mémoire.
+        with self._catalog_lock:
+            self.key = trial.key
+            self._identity = trial._identity
+            self._checked = trial._checked
+            self._access = trial._access
+
+    def check_model(self, model):
+        access = self.access()
+        if model not in access.ids:
+            raise Problem(
+                f"{model} indisponible pour cette clé. {access.label}. Choisis un modèle avec /models."
+            )
+
+    def response(self, body, delta):
+        if provider_for(body.get("model", "")) != "vercel":
+            raise Problem("Le modèle ne correspond pas au fournisseur connecté.")
+        model = normalize(body["model"])
+        self.check_model(model)
+        return self._send({**body, "model": model.replace("vercel/", "deepseek/", 1)}, delta)
 
 
 class OpenAI(ResponsesClient):
@@ -304,6 +397,8 @@ class OpenAI(ResponsesClient):
 
 
 def make_client(provider, key, cfg, *, transport=None):
+    if provider == "vercel":
+        return Vercel(key, transport=transport)
     if provider == "deepseek":
         return DeepSeek(key, transport=transport)
     if provider == "openai":
@@ -328,6 +423,8 @@ def deepseek_body(model, instructions, items, tools, options):
         body["reasoning"] = {"effort": effort}
     specs = [tool for tool in tools if tool["type"] == "function"]
     if options.get("search"):
+        if provider_for(model) == "vercel":
+            raise Problem("Recherche web indisponible via Vercel. Utilise /web off.")
         specs.append({"type": "deepseek_web_search" if model == FLASH else "web_search"})
     if specs:
         body["tools"] = specs
@@ -344,7 +441,7 @@ def response_body(
     previous: str = "",
 ) -> dict:
     model = normalize(model)
-    if provider_for(model) == "deepseek":
+    if provider_for(model) in ("deepseek", "vercel"):
         if previous:
             raise Problem("DeepSeek attend l’historique local, sans identifiant de reprise distant.")
         return deepseek_body(model, instructions, items, tools, options)

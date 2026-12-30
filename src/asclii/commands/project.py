@@ -303,17 +303,17 @@ def worktree(a, arg, key):
         raise Problem("Utilise /worktree list, add nom ou open chemin.")
 
 
-@command("shell", GROUP, "Exécuter une commande PowerShell explicite", "run terminal", "commande")
-@command("bg", GROUP, "Lancer une commande PowerShell en arrière-plan", "", "commande")
+@command("shell", GROUP, "Exécuter une commande shell explicite", "run terminal", "commande")
+@command("bg", GROUP, "Lancer une commande shell en arrière-plan", "", "commande")
 def shell(a, arg, key):
     if a.permission == "read" or not arg:
         raise Problem("Commande absente ou lecture seule.")
     if redact(arg, a.client.key) != arg:
         raise Problem("Retire les secrets de la commande.")
     bg = key == "bg"
-    if a.permission != "full" and not a.ui.confirm("Exécuter avec tes droits Windows ?\n" + arg):
+    if a.permission != "full" and not a.ui.confirm("Exécuter avec tes droits ?\n" + arg):
         return
-    a.ui.busy("PowerShell")
+    a.ui.busy("shell")
     try:
         result = a.jobs.start(
             arg,

@@ -200,6 +200,8 @@ class Jobs:
 
 
 def keep_awake(on: bool):
+    if on and os.name != "nt":
+        raise Problem("Le maintien en éveil est réservé à Windows.")
     if os.name == "nt":
         flags = 0x80000000 | int(on)
         if not ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint32(flags)):
