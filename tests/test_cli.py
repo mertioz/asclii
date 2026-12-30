@@ -176,3 +176,23 @@ def test_run_flags_never_saved_when_changing_theme(cli, env):
     assert data["optimization"] == "balanced" and data["max_steps"] == 50 and data["max_output_tokens"] == 0
     assert cli("eco", "on") == 0
     assert json.loads((env.home / "config.json").read_text("utf8"))["optimization"] == "eco"
+
+
+def test_permission_saved_and_flags_only_override_one_launch(env, cli, capsys):
+    from asclii.state import Settings
+
+    Settings(permission="full").save(env.home)
+    for args, expected in [
+        ((), "full"),
+        (("--read-only",), "read"),
+        (("--permissions", "ask"), "ask"),
+        (("--permission", "auto"), "auto"),
+        ((), "full"),
+    ]:
+        assert cli(*args, "permission", "status") == 0
+        assert "Mode actuel · " + expected in capsys.readouterr().out
+        assert Settings.load(env.home).permission == "full"
+    assert cli("/permission", "auto") == 0
+    assert Settings.load(env.home).permission == "auto"
+    assert cli("/permission", "full") == 0
+    assert Settings.load(env.home).permission == "auto"

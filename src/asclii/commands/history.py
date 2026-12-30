@@ -67,11 +67,11 @@ def restore(a, arg, key):
         return
     changes = [c for t in batch for c in t.get("changes", [])]
     if changes and a.permission == "read":
-        raise Problem("Lecture seule. Passe à /permissions ask avant la restauration.")
+        raise Problem("Lecture seule. Passe à /permission ask avant la restauration.")
     names = list(dict.fromkeys(c["path"] for c in changes))
     if names:
         a.ui.info("\n".join(names))
-    if not a.ui.confirm(
+    if not a.approve(
         f"Annuler {len(batch)} tour(s) et restaurer {len(names)} fichier(s) ? Les effets de shell et MCP sont conservés."
     ):
         return
@@ -143,6 +143,6 @@ def retry(a, arg, key):
         raise Problem(
             "Le tour contient des pièces jointes. Joins leur version actuelle avant de reformuler."
         )
-    if not a.ui.confirm("Renvoyer cette demande et facturer un nouveau tour ?\n" + last["user"][:800]):
+    if not a.approve("Renvoyer cette demande et facturer un nouveau tour ?\n" + last["user"][:800]):
         return
     return a.ask(last["user"])

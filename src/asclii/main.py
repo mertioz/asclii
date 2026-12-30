@@ -12,6 +12,7 @@ from .common import ASTRA, Problem, atomic_write, redact, safe_text
 
 HELP = """Démarrage
   asclii                                ouvrir le terminal interactif
+  asclii permission status              vérifier les autorisations enregistrées
   asclii mobile status                  vérifier la liaison Android sous Linux
   asclii demo                           voir les animations en boucle, sans appel API
   asclii veille                         voir la floraison en plein écran
@@ -116,10 +117,12 @@ def parser():
     )
     p.add_argument("--background", "--detach", action="store_true", help="détacher un tour OpenAI")
     p.add_argument(
+        "--permission",
         "--permissions",
         "--sandbox",
+        dest="permissions",
         choices=["ask", "read", "auto", "read-only", "workspace-write", "full"],
-        help="full autorise aussi shell hors projet, sans confirmation",
+        help="autorisation pour ce lancement, sans modifier la préférence enregistrée",
     )
     p.add_argument(
         "--full-auto",
@@ -222,7 +225,7 @@ def run(opt):
         session = store.get(resume, cwd)
         session.archived = False
     else:
-        session = Session(str(cwd), cfg.model, cfg.effort)
+        session = Session(str(cwd), cfg.model, cfg.effort, persistent=cfg.persistent)
     target_model = (
         normalize(opt.model, opt.provider or provider_for(session.model)) if opt.model else session.model
     )
@@ -237,6 +240,7 @@ def run(opt):
     if opt.model or target_model != session.model:
         session.model = target_model
         session.effort = "auto"
+        session.persistent = False
     if opt.agent == "persistent":
         opt.persistent = True
         opt.agent = None
@@ -287,7 +291,7 @@ def run(opt):
         or opt.persistent is not None
     ):
         raise Problem("Termine ou annule le tour en attente avant de changer son modèle ou ses options.")
-    permission = opt.permissions or ("read" if cfg.read_only else "ask")
+    permission = opt.permissions
     if opt.full_auto:
         permission = "auto"
     if opt.read_only:
@@ -302,8 +306,8 @@ def run(opt):
             session.agent = app.resolve_agent(opt.agent)
         if opt.attach:
             app.attachments = [attach(app.ws, f, app.client.key) for f in opt.attach]
-        if permission == "full":
-            ui.warn("Accès complet · les commandes shell de l’agent ne demandent pas confirmation.")
+        if app.permission == "full":
+            ui.warn("Accès complet · outils, suppressions et commandes shell sans confirmation.")
         if session.persistent and not session.pending:
             ui.warn("Persistent · jusqu’à 24 h par tour avec stockage OpenAI et consommation variable.")
         if opt.output:
@@ -353,6 +357,7 @@ def run(opt):
             "profile": "profile",
             "providers": "provider",
             "provider": "provider",
+            "permission": "permission",
             "parallel": "parallel",
             "spawn": "spawn",
         }

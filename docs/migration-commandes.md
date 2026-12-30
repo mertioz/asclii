@@ -7,7 +7,7 @@ Le registre et les traitements des 118 commandes et 140 alias ont été examiné
 - Les synonymes qui exécutaient la même fonction avec les mêmes arguments ont été retirés. Les raccourcis `/q`, `/models`, `/themes`, `/cost` et `/variant` restent disponibles. Les alias ne créent pas de deuxième entrée dans le menu.
 - Les commandes partageant une fonction ont été comparées selon leur effet. Par exemple, `/move` conserve le fil en changeant de dossier, `/cd` en crée un nouveau. `/continue` relance un tour en attente, `/resume` permet de le consulter. `/retry` permet aussi de réémettre une demande terminée après confirmation.
 - Les raccourcis des agents sélectionnent des instructions et des droits distincts. `/ide` sans argument peut joindre une sélection externe. `/bg` et `/shell` ont des cycles de vie distincts. `/compact` modifie le contexte alors que `/recap` l’affiche. Ces actions sont conservées.
-- Les réglages de permissions passent par `/permissions`. Pour retrouver la demande de confirmation, choisis `ask`. Le niveau `full` nécessite toujours une confirmation. La préférence des prochains lancements s’écrit `/permissions default read` ou `/permissions default ask`.
+- Depuis la version 1.6, `/permission` remplace `/permissions`. Le mode sélectionné est conservé pour le PC et le téléphone. La première activation de `full` demande confirmation.
 - `/thinking off` sur DeepSeek devient `/effort none`, et `/thinking on` devient `/effort auto`. La synthèse OpenAI reste accessible par `/config reasoning_summary on` ou `off`. Le raccourci `/mode persistent` devient `/persistent on`.
 - `/status` regroupe l’état des options auparavant consultables avec `/experimental`. Les commandes dédiées restent utilisables. Le maintien en éveil sous Windows se règle par `/config caffeinate on` ou `off`.
 
@@ -21,7 +21,7 @@ Les commandes sans changement de nom ni suppression d’alias sont décrites dan
 | `/animation` `/motion` `/objets` | `/animations` |
 | `/app` | `/share ouvrir` |
 | `/chat` `/explain` | `/ask` |
-| `/auto-approve` `/autoapprove` `/approve-all` `/approveall` | `/permissions full` ou `/permissions ask` |
+| `/auto-approve` `/autoapprove` `/approve-all` `/approveall` | `/permission full` ou `/permission ask` |
 | `/detach` | `/background` |
 | `/max-steps` | `/budget` |
 | `/caffeinate` `/caffenate` `/awake` | `/config caffeinate` |
@@ -61,7 +61,7 @@ Les commandes sans changement de nom ni suppression d’alias sont décrites dan
 | `/moderation` | `/moderate` |
 | `/reset` | `/new` |
 | `/swarm` | `/parallel` |
-| `/approvals` `/permission` | `/permissions` |
+| `/approvals` `/permissions` | `/permission` |
 | `/persist` | `/persistent` |
 | `/pets` | `/pet` |
 | `/architect` | `/plan` |
@@ -76,10 +76,10 @@ Les commandes sans changement de nom ni suppression d’alias sont décrites dan
 | `/summary` | `/recap` |
 | `/load` | `/resume` |
 | `/again` | `/retry` |
-| `/sandbox` | `/permissions read` ou `/permissions ask` |
+| `/sandbox` | `/permission read` ou `/permission ask` |
 | `/grep` `/find` | `/search` |
 | `/history` `/list` `/chats` | `/sessions` |
-| `/setup-default-sandbox` | `/permissions default read` ou `/permissions default ask` |
+| `/setup-default-sandbox` | `/permission read` ou `/permission ask` |
 | `/run` `/terminal` | `/shell` |
 | `/btw` | `/side` |
 | `/skill` | `/skills` |

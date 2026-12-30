@@ -84,7 +84,7 @@ def memories(a, arg, key):
         notes.pop(int(text) - 1)
         write_json(path, notes)
     elif op == "clear":
-        if a.ui.confirm("Effacer les notes de ce projet ?"):
+        if a.approve("Effacer les notes de ce projet ?"):
             notes = []
             write_json(path, notes)
     elif op not in ("", "list"):
@@ -204,7 +204,7 @@ def hooks(a, arg, key):
         ("Événement", "État", "Commande"),
         [(k, "actif" if v["enabled"] else "off", v["command"]) for k, v in a.cfg.hooks.items()],
     )
-    a.ui.info("Les hooks demandent confirmation à chaque exécution.")
+    a.ui.info("Les hooks demandent confirmation sauf en mode full.")
 
 
 @command(
@@ -236,7 +236,7 @@ def mcp(a, arg, key):
             if a.permission == "read":
                 raise Problem("Mode lecture seule.")
             payload = json.loads(raw or "{}")
-            if a.ui.confirm(f"Appeler {name} / {tool} ?\n" + json_string(payload)):
+            if a.approve(f"Appeler {name} / {tool} ?\n" + json_string(payload)):
                 a.ui.info(a.servers[name].call(tool, payload))
             return
         if name in a.servers:
@@ -254,9 +254,9 @@ def mcp(a, arg, key):
             a.configure()
         elif op in ("connect", "on"):
             if a.permission == "read":
-                raise Problem("Lecture seule. /permissions ask avant une connexion MCP.")
+                raise Problem("Lecture seule. /permission ask avant une connexion MCP.")
             config = a.cfg.mcp[name]
-            if not a.ui.confirm("Activer ce serveur MCP dans le dossier courant ?\n" + json_string(config)):
+            if not a.approve("Activer ce serveur MCP dans le dossier courant ?\n" + json_string(config)):
                 return
             a.servers[name] = MCP(name, config, a.ws.root)
             a.ui.ok(f"{name} · {len(a.servers[name].tools)} outils")

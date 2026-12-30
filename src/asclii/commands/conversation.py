@@ -171,13 +171,13 @@ def unarchive(a, arg, key):
     return resume(a, arg, "resume")
 
 
-@command("delete", GROUP, "Supprimer la conversation locale après confirmation", "")
+@command("delete", GROUP, "Supprimer la conversation locale", "")
 def delete(a, arg, key):
     a.idle()
-    if not a.ui.confirm(f"Supprimer définitivement la conversation locale {a.s.short} ?"):
+    if not a.approve(f"Supprimer définitivement la conversation locale {a.s.short} ?"):
         return
     if a.s.share:
-        unshare(a, "", "unshare")
+        unshare(a, "", "delete")
     a.store.delete(a.s)
     new(a, "", "new")
 
@@ -230,10 +230,8 @@ def undo(a, arg, key):
     turn = a.s.turns[-1]
     changes = turn.get("changes", [])
     if changes and a.permission == "read":
-        raise Problem("Lecture seule. Passe à /permissions ask pour modifier les fichiers.")
-    if changes and not a.ui.confirm(
-        f"Restaurer {len(changes)} édition(s) de fichiers et retirer ce tour ?"
-    ):
+        raise Problem("Lecture seule. Passe à /permission ask pour modifier les fichiers.")
+    if changes and not a.approve(f"Restaurer {len(changes)} édition(s) de fichiers et retirer ce tour ?"):
         return
     if changes:
         a.ws.apply(changes, reverse=True)
@@ -255,8 +253,8 @@ def redo(a, arg, key):
     turn = a.s.undone[-1]
     changes = turn.get("changes", [])
     if changes and a.permission == "read":
-        raise Problem("Lecture seule. Passe à /permissions ask pour modifier les fichiers.")
-    if changes and not a.ui.confirm(f"Réappliquer {len(changes)} édition(s) ?"):
+        raise Problem("Lecture seule. Passe à /permission ask pour modifier les fichiers.")
+    if changes and not a.approve(f"Réappliquer {len(changes)} édition(s) ?"):
         return
     if changes:
         a.ws.apply(changes)
@@ -366,7 +364,7 @@ def export(a, arg, key):
         )
     else:
         text = transcript(a.s)
-    if target.exists() and not a.ui.confirm(f"Remplacer {target.name} ?"):
+    if target.exists() and not a.approve(f"Remplacer {target.name} ?", "file"):
         return
     atomic_write(target, a.ui.clean(text).encode())
     a.ui.ok(str(target))
@@ -416,6 +414,8 @@ def unshare(a, arg, key):
     if path.exists():
         if fingerprint(path.read_bytes()) != a.s.share.get("hash"):
             raise Problem("Copie HTML modifiée depuis sa création. Suppression refusée.")
+        if key != "delete" and not a.approve("Supprimer la copie HTML locale ?"):
+            return
         path.unlink()
     a.s.share = {}
     a.saved()

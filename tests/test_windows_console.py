@@ -188,7 +188,7 @@ def test_terminal_palette_and_colors(tmp_path):
         terminal.expect("Lagon")
         terminal.send("\r")
         terminal.wait_screen(lambda screen: "Thème · lagon" in screen and "Décris ta tâche" in screen)
-        terminal.send("/permissions read\r")
+        terminal.send("/permission read\r")
         terminal.expect("Lecture seule")
         terminal.send("/persistent on\r")
         terminal.expect("24 h")

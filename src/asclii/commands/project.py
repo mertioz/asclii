@@ -28,7 +28,7 @@ def cd(a, arg, key):
     if new_root == a.ws.root:
         return pwd(a, arg, key)
     if key == "move":
-        if a.s.turns and not a.ui.confirm(
+        if a.s.turns and not a.approve(
             "Continuer la conversation dans ce dossier ? L’historique des éditions reste lié à l’original."
         ):
             return
@@ -292,7 +292,7 @@ def worktree(a, arg, key):
         dest = repo.parent / ("asclii-worktrees-" + repo.name) / branch
         if dest.exists():
             raise Problem("Ce worktree existe déjà.")
-        if not a.ui.confirm(f"Créer une branche {branch} et un worktree dans {dest} ?"):
+        if not a.approve(f"Créer une branche {branch} et un worktree dans {dest} ?"):
             return
         dest.parent.mkdir(parents=True, exist_ok=True)
         a.ws.git("worktree", "add", "-b", branch, str(dest), "HEAD")
@@ -311,7 +311,7 @@ def shell(a, arg, key):
     if redact(arg, a.client.key) != arg:
         raise Problem("Retire les secrets de la commande.")
     bg = key == "bg"
-    if a.permission != "full" and not a.ui.confirm("Exécuter avec tes droits ?\n" + arg):
+    if not a.approve("Exécuter avec tes droits ?\n" + arg):
         return
     a.ui.busy("shell")
     try:

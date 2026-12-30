@@ -96,7 +96,7 @@ def connect(a, arg, key, *, append=False):
         and not temporary
         and len(vault.stored()) > 1
         and token not in vault.stored()
-        and not a.ui.confirm("Remplacer la première clé enregistrée ? /keys add permet de la conserver.")
+        and not a.approve("Remplacer la première clé enregistrée ? /keys add permet de la conserver.")
     ):
         return
     if append and token in before:
@@ -110,7 +110,7 @@ def connect(a, arg, key, *, append=False):
             if ex.status != 403 or target == "vercel":
                 raise
             a.ui.stop_busy()
-            if not a.ui.confirm(
+            if not a.approve(
                 "Lecture du catalogue refusée. Conserver cette clé restreinte sans la valider ?"
             ):
                 raise
@@ -222,7 +222,7 @@ def keys(a, arg, key):
     token = values.pop(source)
     if parts[0] == "move":
         values.insert(int(parts[2]) - 1, token)
-    elif not a.ui.confirm(f"Retirer la clé {source + 1} de {label} ?"):
+    elif not a.approve(f"Retirer la clé {source + 1} de {label} ?"):
         return
     vault.edit(values)
     a.refresh_keys(target)
@@ -238,7 +238,7 @@ def logout(a, arg, key):
         raise Problem("Utilise /logout, /logout openai, /logout deepseek ou /logout vercel.")
     vault = a.store.vaults[target]
     a.idle()
-    if len(vault.keys()) > 1 and not a.ui.confirm(f"Oublier toutes les clés {PROVIDERS[target]} ?"):
+    if len(vault.keys()) > 1 and not a.approve(f"Oublier toutes les clés {PROVIDERS[target]} ?"):
         return
     vault.forget()
     if target in a.clients:
@@ -483,6 +483,7 @@ def effort(a, arg, key):
     a.s.effort = arg
     if a.s.model == a.cfg.model:
         a.cfg.effort = arg
+        a.cfg.persistent = False
         a.configure()
     a.saved()
     a.ui.ok("Effort · " + arg)
@@ -597,7 +598,8 @@ def status(a, arg, key):
             ("Synthèses OpenAI", "oui" if a.cfg.thinking else "non")
             if a.client.provider == "openai"
             else ("Efforts disponibles", " · ".join(efforts(s.model, a.client, local=True))),
-            ("Autorisations", a.permission if a.toolbox().can_write else "lecture seule"),
+            ("Autorisations", a.permission),
+            ("Droits de l’agent", "écriture" if a.toolbox().can_write else "lecture seule"),
             ("Raisonnement", "Persistent · 24 h" if s.persistent else s.effort),
             (
                 "Service",

@@ -75,7 +75,7 @@ def test_commands_local_workflow(app, env):
         "/doctor",
         "/doctor",
         "/profile",
-        "/permissions",
+        "/permission",
         "/pwd",
         "/context",
         "/usage",
@@ -271,7 +271,8 @@ def test_agents_and_forks(app, env):
     assert app.s.id == parent.id
 
 
-def test_share_and_import_export(app, env):
+def test_share_and_import_export(app, env, monkeypatch):
+    monkeypatch.setattr(app.ui, "confirm", lambda question: True)
     env.replies.append(complete("<script>alert(1)</script>"))
     app.execute("salut")
     app.execute("/share")

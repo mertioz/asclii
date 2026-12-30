@@ -301,12 +301,12 @@ public final class MainActivity extends Activity implements Link.Listener {
         public void run() {
             if (!running)
                 return;
-            if (online && !busy && sheet == null) {
+            if (online) {
                 if (link.stale())
                     reconnect();
                 else
                     send("sync");
-                if (!preview && SystemClock.elapsedRealtime() - idleAt > 600000)
+                if (!preview && !busy && sheet == null && SystemClock.elapsedRealtime() - idleAt > 600000)
                     demo();
             }
             main.postDelayed(this, 8000);
@@ -370,8 +370,9 @@ public final class MainActivity extends Activity implements Link.Listener {
         getPreferences(0).edit().putString("session", id).apply();
         String name = obj.optString("name");
         heading.setText(name.equals("Nouvelle session") ? "ASCLII" : name);
-        status.setText("●  " + transport + "  ·  " + pc);
-        status.setTextColor(0xff91ccb2);
+        String permission = obj.optString("permission", "ask");
+        status.setText("●  " + permission + "  ·  " + transport + "  ·  " + pc);
+        status.setTextColor("full".equals(permission) ? 0xffff9877 : 0xff91ccb2);
         folder.setText(obj.optString("folder"));
         folder.setContentDescription(obj.optString("cwd"));
         effort.setText(obj.optString("effort", "auto") + " ⌄");
@@ -405,13 +406,22 @@ public final class MainActivity extends Activity implements Link.Listener {
                 pc = o.optString("pc");
                 transport = o.optString("transport");
                 commands = o.optJSONArray("commands");
-                String resume = selected;
+                String resume = o.optString("recover");
+                if (resume.isEmpty())
+                    resume = selected;
                 feed.removeAllViews();
                 stream = null;
                 state(o);
-                if (!resume.isEmpty()) {
+                if (o.optBoolean("busy")) {
+                    busy = true;
+                    progress.setVisibility(View.VISIBLE);
+                    progress.setText("Tâche en cours sur le PC…");
+                    update();
+                } else if (!resume.isEmpty()) {
                     selected = resume;
-                    command("/resume " + resume);
+                    busy = true;
+                    update();
+                    send("reopen", "id", resume);
                 }
                 break;
             case "state":
@@ -545,7 +555,7 @@ public final class MainActivity extends Activity implements Link.Listener {
     void settings() {
         String[] channels = {"Automatique", "Wi-Fi uniquement", "Relais uniquement"};
         String[][] options = {{"Fournisseur", "/provider"}, {"Clés API", "/keys"}, {"Modèle", "/models"},
-            {"Changer de dossier", "/cd"}, {"Consommation", "/usage key"}, {"Autorisations", "/permissions"},
+            {"Changer de dossier", "/cd"}, {"Consommation", "/usage key"}, {"Autorisations", "/permission"},
             {"État de la session", "/status"}, {"Connexion", channels[mode]}, {"Reconnexion", ""},
             {"Quitter", ""}};
         choose("ASCLII", options, "", i -> {

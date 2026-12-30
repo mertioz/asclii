@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable
 
 from .common import Problem, clip, fingerprint, json_string, redact, safe_text
+from .permissions import automatic
 from .workspace import Workspace, _raw, _text
 
 
@@ -78,7 +79,7 @@ WRITE = [
     ),
     spec(
         "delete_file",
-        "Remove one previously read UTF-8 project file after explicit approval. It remains recoverable with undo.",
+        "Remove one previously read UTF-8 project file according to the current approval mode. It remains recoverable with undo.",
         path="string Relative path",
     ),
     spec(
@@ -106,7 +107,7 @@ MCP_TOOLS = [
     spec("mcp_tools", "Show names, descriptions and schemas of connected MCP tools."),
     spec(
         "mcp_call",
-        "Call one connected MCP tool. Requires explicit approval.",
+        "Call one connected MCP tool according to the current approval mode.",
         server="string Server name",
         tool="string Exact tool name",
         arguments="string JSON object encoded as a string",
@@ -172,13 +173,7 @@ class Toolbox:
             raise Denied("Session en lecture seule.")
         if preview:
             self.ui.patch(redact(clip(preview, 13000), self.secret))
-        automatic = (
-            self.permission == "full"
-            and kind in ("file", "shell")
-            or self.permission == "auto"
-            and kind == "file"
-        )
-        if force or automatic:
+        if force or automatic(self.permission, kind):
             return
         if not self.ui.confirm(redact(description, self.secret)):
             raise Denied("Action refusée. Ne pas la contourner ni la reproposer à l’identique.")

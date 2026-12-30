@@ -33,6 +33,7 @@ from .efficiency import (
 from .keyroute import KeyRoute
 from .meter import WINDOWS, guard, model_name
 from .models import efforts, model_info, normalize, provider_for, validate_effort
+from .permissions import ApprovalExpired
 from .processes import shell_exe
 from .provider import BUSY, APIError, ResponsesClient, output_text, required_id, response_body
 from .results import attachment_excerpt, record_round, reduce_result, saved_page, stuck
@@ -478,7 +479,7 @@ class Engine:
         self.box.secret = self.client.key
         self.box.observed = {Path(k): v for k, v in p.get("observed", {}).items()}
         if p.get("stage") == "submitting":
-            if not self.ui.confirm(
+            if self.box.permission != "full" and not self.ui.confirm(
                 "L’envoi précédent n’a pas été confirmé. Un nouvel envoi pourrait être facturé deux fois. Renvoyer ?"
             ):
                 raise Problem("Envoi suspendu. /cancel pour abandonner la copie locale.")
@@ -714,7 +715,14 @@ class Engine:
             elif p.get("inflight") == call_id:
                 result = self._reconcile(p, call)
             else:
-                raw = self._invoke(s, call)
+                try:
+                    raw = self._invoke(s, call)
+                except ApprovalExpired as exc:
+                    # Aucun effet n’a démarré. /continue redemandera l’accord
+                    # pour cet outil, sans répéter les outils déjà validés.
+                    p.pop("inflight", None)
+                    self.store.save(s)
+                    raise Problem("Autorisation expirée. /continue pour reprendre l’étape.") from exc
                 result = raw
                 if p.get("policy"):
                     opts = Policy(**p["policy"])

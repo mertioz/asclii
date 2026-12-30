@@ -10,7 +10,13 @@ Le téléphone commande une instance dédiée du CLI installée sur le PC. Les d
 - Le bouton **/** affiche les commandes et leurs alias. Tu peux aussi les saisir directement. Pour reprendre un ancien fil dont le modèle n’est plus disponible, utilise `/models` avant la prochaine demande.
 - Les confirmations, les listes et les champs secrets s’ouvrent sur le téléphone. Une confirmation expire après trois minutes. Une déconnexion ne vaut jamais accord. Le téléphone charge le lys et les autres motifs depuis les mêmes données que le CLI. Touche l’animation de `/veille` pour la fermer.
 - Les chemins, commandes shell, fichiers joints, périphériques audio, exports et presse-papiers de `/copy` correspondent au PC. L’app permet également de sélectionner du texte Android. Le rendu mobile privilégie le texte et les tableaux simples. Les raccourcis clavier et les animations de démonstration sont adaptés au tactile.
-- La mise en arrière-plan ferme la connexion. Un appel déjà envoyé peut continuer ou être facturé. Vérifie la conversation et `/status` avant de reprendre une opération interrompue. Le service utilise une session dédiée, donc il ne permet pas de répondre aux confirmations d’un autre terminal.
+- La fermeture de l’écran coupe la liaison. Le PC continue les étapes autorisées. À la reconnexion, l’app rejoint le tour actif ou recharge son résultat. Si un outil attend ton accord, la nouvelle connexion reçoit une nouvelle demande. Au bout de trois minutes, l’étape est suspendue et peut être reprise avec `/continue`.
+
+### Autorisations et réglages communs
+
+Ouvre **Options → Autorisations** ou tape `/permission`. Le mode affiché dans l’en-tête est conservé sur le PC et le téléphone. `auto` laisse l’agent créer et modifier les fichiers mais demande ton accord pour les commandes shell, déplacements et suppressions. `full` supprime les confirmations pour les outils et les commandes, même après redémarrage. Pour revenir au mode initial, choisis `ask`.
+
+Au premier plan, le téléphone relit les préférences du PC environ toutes les huit secondes. Il applique le modèle, l’effort et les réglages de raisonnement au prochain tour disponible. Une conversation en attente garde ses paramètres en cours. Un changement de fournisseur ouvre un fil indépendant. L’ancien reste disponible dans le menu des conversations.
 
 ### Effort et clés de secours
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import queue
 import secrets
+import select
 import socket
 import struct
 import threading
@@ -13,6 +15,7 @@ from pathlib import Path
 from . import __version__
 from .application import App
 from .common import Problem, clip, short_path
+from .models import provider_for
 from .state import Session, Store, data_home
 from .ui import UI
 
@@ -93,21 +96,7 @@ class MobileUI(UI):
         self.link.send("preview", text=self.clean(text[-1400:]))
 
     def prompt(self, mode, title, **fields):
-        nonce = secrets.token_hex(12)
-        self.link.send("prompt", mode=mode, title=self.clean(title), nonce=nonce, **fields)
-        previous = self.link.sock.gettimeout()
-        self.link.sock.settimeout(180)
-        try:
-            while True:
-                answer = self.link.recv()
-                if answer.get("type") == "sync":
-                    continue
-                if answer.get("type") != "reply" or answer.get("nonce") != nonce:
-                    raise Problem("Réponse périmée. Action annulée.")
-                value = answer.get("value")
-                return value if isinstance(value, str) else ""
-        finally:
-            self.link.sock.settimeout(previous)
+        return self.link.prompt(mode, self.clean(title), **fields)
 
     def confirm(self, text):
         return self.prompt("confirm", text) == "yes"
@@ -139,6 +128,7 @@ def state(app):
         "provider": app.client.name,
         "connected": bool(app.client.key),
         "permission": app.permission,
+        "reasoning_summary": app.cfg.thinking,
         "cwd": short_path(s.cwd),
         "folder": s.root.name or "/",
         "name": app.ui.clean(s.name),
@@ -171,101 +161,262 @@ def history(app, before=None):
     app.ui.link.send("history", items=items[::-1], before=start, older=before is not None)
 
 
+def align(app, *, switch=False):
+    """Le profil commun s’applique au prochain tour, jamais à un envoi déjà préparé."""
+    s, cfg = app.s, app.cfg
+    if s.pending:
+        return False
+    if provider_for(cfg.model) != app.client.provider:
+        if not switch:
+            return False
+        app.switch_session(Session(s.cwd, cfg.model, cfg.effort, s.agent, persistent=cfg.persistent))
+        return True
+    if (s.model, s.effort, s.persistent) == cfg.selection:
+        return False
+    if s.model != cfg.model:
+        s.fast = s.remote = False
+        s.daybreak = ""
+        s.completion_window = "soonest"
+    s.model, s.effort, s.persistent = cfg.selection
+    return True
+
+
 def sync(app):
-    """Actualiser les tours enregistrés sur le PC sans écrire dans une session concurrente."""
-    if not app.s.revision:
-        return
-    with app.store.db() as db:
-        row = db.execute("SELECT rev FROM chat WHERE id=?", (app.s.id,)).fetchone()
-    if not row:
-        app.switch_session(app.new())
-        app.ui.warn("Discussion supprimée sur le PC.")
-    elif row[0] != app.s.revision:
-        app.switch_session(app.store.get(app.s.id))
-    else:
-        return
-    history(app)
-    app.ui.link.send("state", **state(app))
+    """Relire les préférences et la révision du fil, sans réécrire la conversation."""
+    previous = app.cfg.selection
+    changed = app.cfg.refresh_shared(app.store.home)
+    app.refresh_permission()
+    replaced = False
+    if app.s.revision:
+        with app.store.db() as db:
+            row = db.execute("SELECT rev FROM chat WHERE id=?", (app.s.id,)).fetchone()
+        if not row:
+            app.switch_session(app.new())
+            app.ui.warn("Discussion supprimée sur le PC.")
+            replaced = True
+        elif row[0] != app.s.revision:
+            app.switch_session(app.store.get(app.s.id))
+            replaced = True
+    old = app.s
+    adjusted = align(app, switch=previous != app.cfg.selection)
+    if replaced or app.s is not old:
+        history(app)
+    if replaced or adjusted or changed:
+        app.ui.link.send("state", **state(app))
+    return replaced or adjusted
 
 
-def serve(stream, transport, *, home=None, root=None):
-    link = Channel(stream)
-    store = Store(home or data_home())
-    cfg = store.config
-    ui = MobileUI(cfg, link)
-    app = App(
-        store,
-        ui,
-        Session(str(root or Path.cwd()), cfg.model, cfg.effort),
-        permission="read" if cfg.read_only else "ask",
-    )
-    app.in_loop = True
-    try:
+class MobileHost:
+    """Un seul travail côté PC. Une liaison TLS peut le rejoindre sans le relancer."""
+
+    def __init__(self, *, home=None, root=None):
+        self.home = home or data_home()
+        self.root = root or Path.cwd()
+        self.lock = threading.RLock()
+        self.app = None
+        self.busy = False
+        self.messages = None
+        self.wake = None
+        self.question = None
+        self.answer = queue.Queue(maxsize=1)
+        self.last_id = ""
+
+    def send(self, event_type, **data):
+        with self.lock:
+            if self.messages is not None:
+                self.messages.put((event_type, data))
+                try:
+                    self.wake.send(b".")
+                except BlockingIOError:
+                    pass  # Une notification attend déjà dans le tube.
+
+    def _show_prompt(self):
+        self.question["nonce"] = secrets.token_hex(12)
+        self.send("prompt", **self.question)
+
+    def prompt(self, mode, title, **fields):
+        with self.lock:
+            self.answer = queue.Queue(maxsize=1)
+            self.question = dict(mode=mode, title=title, **fields)
+            self._show_prompt()
+        try:
+            try:
+                reply = self.answer.get(timeout=180)
+            except queue.Empty as exc:
+                from .permissions import ApprovalExpired
+
+                raise ApprovalExpired("Confirmation expirée. Aucune action autorisée.") from exc
+            if reply is None:
+                raise Problem("Réponse périmée. Action annulée.")
+            return reply
+        finally:
+            with self.lock:
+                self.question = None
+
+    def _release(self):
+        if self.app is not None:
+            self.app.close()
+            self.app = None
+
+    def _open(self, transport):
+        if self.app is None:
+            store = Store(self.home)
+            cfg = store.config
+            self.app = App(
+                store,
+                MobileUI(cfg, self),
+                Session(str(self.root), cfg.model, cfg.effort, persistent=cfg.persistent),
+            )
+            self.app.in_loop = True
+        app = self.app
         commands = [[c.name, c.help, c.usage, list(c.aliases)] for c in app.registry.commands.values()]
-        link.send(
+        self.send(
             "hello",
             version=__version__,
             pc=socket.gethostname(),
             transport=transport,
             commands=commands,
+            busy=self.busy,
+            recover=self.last_id,
             **state(app),
         )
-        while app.running:
-            request = link.recv()
-            op = request.get("type")
-            if op == "sync":
-                try:
-                    sync(app)
-                    link.send("pong")
-                except Problem as exc:
-                    ui.warn(str(exc))
-                continue
-            if op == "bye":
-                return
-            try:
-                if op == "older":
-                    history(app, request["before"])
-                    continue
-                if op != "run" or not isinstance(request.get("text"), str):
-                    raise Problem("Requête inconnue.")
-                text = request["text"].strip()
-                if not text:
-                    continue
-                old = app.s
-                previous_turns = len(old.turns)
-                if old.revision:
-                    sync(app)
-                    if old is not app.s and not text.startswith(("/resume ", "/new", "/sessions")):
-                        raise Problem("Le fil a changé sur le PC. Vérifie-le avant de renvoyer ta demande.")
-                if text in (
-                    "/veille",
-                    "/demo",
-                    "/animations demo",
-                    "/animations veille",
-                ):
-                    link.send("demo")
-                    continue
-                if text in ("/animations",):
-                    from .motion import OBJECTS, PHASES
+        self.last_id = ""
+        if self.busy:
+            history(app)
+            if app.s.pending.get("user"):
+                app.ui.emit("user", text=app.s.pending["user"])
+            if self.question and self.answer.empty():
+                self._show_prompt()
 
-                    phase = ui.pick("Phase", list(PHASES.items()))
-                    if phase:
-                        name = ui.pick("Animation", [("auto", "Par défaut"), *OBJECTS.items()])
-                        if name:
-                            app.execute(f"/animations {phase} {name}")
-                    continue
-                if text.split(maxsplit=1)[0].lower() in ("/connect",) and "--stdin" in text.split():
-                    raise Problem("Utilise le champ masqué de /connect sur le téléphone.")
-                app.execute(text)
-                if old is not app.s or len(app.s.turns) < previous_turns or text in ("/undo", "/redo"):
-                    history(app)
-            except (TimeoutError, EOFError, ConnectionError):
-                raise
-            except Exception as exc:
-                ui.error(str(exc) or type(exc).__name__)
+    def attach(self, stream, transport):
+        """Le fil réseau est seul propriétaire du socket, y compris pendant une génération."""
+        channel = Channel(stream)
+        signal, wake = socket.socketpair()
+        with signal, wake:
+            wake.setblocking(False)
+            messages = queue.SimpleQueue()
+            with self.lock:
+                self.messages, self.wake = messages, wake
+            try:
+                with self.lock:
+                    self._open(transport)
+                while True:
+                    while not messages.empty():
+                        event, data = messages.get()
+                        channel.send(event, **data)
+                    pending = getattr(stream, "pending", lambda: 0)()
+                    ready = [stream] if pending else select.select([stream, signal], [], [], 100)[0]
+                    if not ready:
+                        if self.busy:
+                            continue
+                        return
+                    if signal in ready:
+                        signal.recv(8192)
+                    if stream in ready:
+                        request = channel.recv()
+                        if request.get("type") == "bye":
+                            return
+                        self.handle(request)
             finally:
-                link.send("state", **state(app))
-                app.draft = ""
-                link.send("ready", closed=not app.running)
-    finally:
-        app.close()
+                with self.lock:
+                    self.messages = self.wake = None
+                    if not self.busy:
+                        self._release()
+
+    def handle(self, request):
+        with self.lock:
+            op = request.get("type")
+            if op == "reply":
+                if self.question and self.answer.empty():
+                    value = request.get("value")
+                    valid = request.get("nonce") == self.question["nonce"] and isinstance(value, str)
+                    self.answer.put_nowait(value if valid else None)
+                return
+            if op == "sync":
+                if not self.busy:
+                    try:
+                        sync(self.app)
+                    except (Problem, OSError) as exc:
+                        self.app.ui.warn(str(exc))
+                self.send("pong")
+                return
+            if self.busy:
+                self.app.ui.warn("Une tâche est déjà en cours sur le PC.")
+                return
+            self.busy = True
+            threading.Thread(
+                target=self._execute, args=(request,), daemon=True, name="asclii-mobile-task"
+            ).start()
+
+    def _execute(self, request):
+        app = self.app
+        ui = app.ui
+        link = self
+        try:
+            op = request.get("type")
+            if op == "reopen":
+                sid = request.get("id", "")
+                if not isinstance(sid, str) or len(sid) != 32 or not sid.isalnum():
+                    raise Problem("Identifiant de discussion invalide.")
+                session = app.store.get(sid)
+                if session.archived or provider_for(session.model) != app.client.provider:
+                    ui.info("Le fil précédent reste accessible dans /sessions.")
+                    return
+                app.switch_session(session)
+                align(app)
+                history(app)
+                return
+            if op == "older":
+                history(app, request["before"])
+                return
+            if op != "run" or not isinstance(request.get("text"), str):
+                raise Problem("Requête inconnue.")
+            text = request["text"].strip()
+            if not text:
+                return
+            old = app.s
+            previous_turns = len(old.turns)
+            if sync(app) and not text.startswith(("/resume ", "/new", "/sessions", "/permission")):
+                raise Problem(
+                    "Le fil ou le modèle a changé sur le PC. Vérifie-le avant de renvoyer ta demande."
+                )
+            if text in (
+                "/veille",
+                "/demo",
+                "/animations demo",
+                "/animations veille",
+            ):
+                link.send("demo")
+                return
+            if text in ("/animations",):
+                from .motion import OBJECTS, PHASES
+
+                phase = ui.pick("Phase", list(PHASES.items()))
+                if phase:
+                    name = ui.pick("Animation", [("auto", "Par défaut"), *OBJECTS.items()])
+                    if name:
+                        app.execute(f"/animations {phase} {name}")
+                return
+            if text.split(maxsplit=1)[0].lower() in ("/connect",) and "--stdin" in text.split():
+                raise Problem("Utilise le champ masqué de /connect sur le téléphone.")
+            app.execute(text)
+            if app.s is not old:
+                align(app)
+            if old is not app.s or len(app.s.turns) < previous_turns or text in ("/undo", "/redo"):
+                history(app)
+        except Exception as exc:
+            ui.error(str(exc) or type(exc).__name__)
+        finally:
+            with self.lock:
+                self.busy = False
+                if self.messages is None:
+                    self.last_id = app.s.id if app.s.revision else ""
+                    self._release()
+                else:
+                    self.send("state", **state(app))
+                    app.draft = ""
+                    self.send("ready", closed=not app.running)
+
+
+def serve(stream, transport, *, home=None, root=None):
+    MobileHost(home=home, root=root).attach(stream, transport)

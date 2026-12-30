@@ -16,6 +16,10 @@ L’application utilise le Wi-Fi local en priorité, puis un relais WebSocket si
 
 Pour vérifier la liaison, lance `asclii mobile status` sur le PC. `asclii mobile off` arrête le service et désactive son lancement automatique. `asclii mobile on` le réactive. L’installation du CLI seul n’active aucun accès distant.
 
+Le téléphone reprend le modèle et l’effort enregistrés sur le PC, y compris si son dernier fil utilisait une ancienne sélection chez le même fournisseur. Les choix explicites de mode Persistent et de synthèses de raisonnement sont également partagés. Une tâche déjà lancée conserve son contexte et ses réglages de génération. Les options de lancement ponctuelles comme `-m` et `--effort` restent locales.
+
+Si la liaison mobile se coupe, le travail déjà lancé continue sur le PC tant que la session et le service restent actifs. Une approbation peut être retrouvée en se reconnectant. Si le délai de trois minutes expire avant la réponse à une demande d’outil, le tour est suspendu. Utilise `/continue` pour reprendre l’étape. Les limites du fournisseur, un budget atteint ou une panne du PC peuvent toujours interrompre un tour.
+
 ## Linux et DeepSeek via Vercel
 
 Avec Python 3.12 ou plus récent, le module `venv` avec pip, Git et une session systemd utilisateur, lance `sh install-linux.sh` depuis la racine du dépôt. La copie installée dans `~/.local/opt/asclii` fonctionne indépendamment du dossier source. Le lanceur est `~/.local/bin/asclii`. Ce répertoire doit figurer dans ton PATH.
@@ -209,10 +213,10 @@ Chaque fournisseur dispose de sa propre liste ordonnée. Depuis le PC ou le tél
 | `/keys list` | Voir les positions, les identifiants locaux et le mode de stockage. |
 | `/keys move 3 1` | Donner la priorité à la troisième clé. |
 | `/keys test` | Tester l’accès au catalogue de chaque clé sans génération. Une lecture réussie ne garantit pas de quota disponible. |
-| `/keys remove 2` | Retirer la deuxième clé après confirmation. |
+| `/keys remove 2` | Retirer la deuxième clé, avec confirmation sauf en mode full. |
 | `/usage keys` | Comparer les compteurs locaux. `/status` indique la dernière clé utilisée dans la conversation. |
 
-`/connect` configure la clé principale. Pour conserver la liste existante, ajoute les suivantes avec `/keys add`. Les clés enregistrées sont conservées ensemble dans le trousseau Linux ou dans le coffre Windows DPAPI. Sans coffre disponible, utilise une clé temporaire. Une variable d’environnement reste prioritaire au redémarrage. Les changements de position des clés d’environnement et de session sont temporaires. `/logout` retire les clés enregistrées de ce fournisseur, avec confirmation si plusieurs clés sont présentes.
+`/connect` configure la clé principale. Pour conserver la liste existante, ajoute les suivantes avec `/keys add`. Les clés enregistrées sont conservées ensemble dans le trousseau Linux ou dans le coffre Windows DPAPI. Sans coffre disponible, utilise une clé temporaire. Une variable d’environnement reste prioritaire au redémarrage. Les changements de position des clés d’environnement et de session sont temporaires. `/logout` retire les clés enregistrées de ce fournisseur, avec confirmation si plusieurs clés sont présentes, sauf en mode full.
 
 Chaque nouveau tour commence avec la première clé. Un refus HTTP explicite d’authentification, de solde ou de quota peut déclencher une bascule, dans l’ordre et une seule fois par clé. Le CLI renvoie les mêmes entrées au même modèle, avec le même effort, les mêmes outils et leurs résultats. Il garde la clé de secours pendant le reste du tour. Les appels refusés ne s’ajoutent pas aux compteurs de tokens. Si la liste est épuisée, ajoute une clé puis utilise `/continue`.
 
@@ -321,7 +325,7 @@ Les tours ordinaires utilisent `store: false` sur Responses. Persistent et `/rem
 
 `/init` écrit un fichier `AGENTS.md` s’il est absent. Les consignes à la racine du dossier sont relues à chaque nouvelle demande. `/diff` montre les changements Git et les fichiers non suivis lisibles. `/diff turn` fonctionne aussi hors dépôt. `/undo` retire un tour et rétablit ses éditions structurées. `/redo` les réapplique. `/restore` permet de revenir à un repère de la session. Si un fichier a changé entre-temps, la restauration s’arrête pour préserver l’édition externe.
 
-**La restauration couvre les outils de fichiers de l’agent.** Les commandes PowerShell, Git, les créations manuelles comme `/init`, les exports, les appels MCP et les opérations distantes ont leurs propres effets. Un repère de session ne remplace pas une sauvegarde ou un commit.
+**La restauration couvre les outils de fichiers de l’agent.** Les commandes shell, Git, les créations manuelles comme `/init`, les exports, les appels MCP et les opérations distantes ont leurs propres effets. Un repère de session ne remplace pas une sauvegarde ou un commit.
 
 - `/new` ouvre une discussion neuve. `/fork 3` repart du troisième tour dans une autre discussion.
 - `/sessions` liste les fils du projet. `/sessions all` inclut les autres dossiers. `/timeline` affiche les échanges.
@@ -331,16 +335,20 @@ Les tours ordinaires utilisent `store: false` sur Responses. Persistent et `/rem
 
 ## Autorisations et données
 
-| Profil | Éditions de texte | PowerShell de l’agent |
-| --- | --- | --- |
-| `/permissions ask` · défaut | Diff et confirmation | Confirmation |
-| `/permissions read` | Interdites | Interdit |
-| `/permissions auto` | Création et édition dans le projet | Confirmation |
-| `/permissions full` | Création et édition sans question | Exécution sans question avec tes droits Windows |
+Tape **`/permission`** sur le PC ou ouvre **Options → Autorisations** sur Android. Le choix reste enregistré pour les prochaines fenêtres et les reconnexions du téléphone. `/permission status` affiche le mode actif et celui des prochains lancements.
 
-Le déplacement et la suppression structurés exigent toujours une confirmation. Les appels MCP et les hooks sont également soumis à confirmation. `--full-auto` en ligne de commande correspond au niveau `auto`. Pour éviter toute ambiguïté, privilégie `--permissions ask`, `read` ou `auto`.
+| Mode | Créer ou modifier un fichier dans le projet | Supprimer ou déplacer un fichier | Shell, hooks et appels MCP |
+| --- | --- | --- | --- |
+| `/permission ask` · défaut | Confirmation | Confirmation | Confirmation |
+| `/permission auto` | Automatique | Confirmation | Confirmation |
+| `/permission full` | Automatique | Automatique | Automatique |
+| `/permission read` | Interdit | Interdit | Interdit |
 
-Les outils de fichiers vérifient les limites du projet, les chemins sensibles et les liens. Les recherches excluent également de nombreux dossiers générés et utilisent les fichiers `.gitignore`. **Le shell s’exécute avec tes droits et peut agir hors du dossier.** `/permissions read` et `/permissions default read` restreignent les outils de l’agent à la lecture structurée. Ils ne créent aucune machine virtuelle. Ne donne l’accès complet qu’à un projet et à des commandes de confiance.
+Ces règles concernent les outils de l’agent. En `auto`, même une commande shell qui semble inoffensive demande un accord. Les outils de lecture intégrés restent disponibles. Les permissions ne changent pas le rôle de l’agent. Un profil de lecture comme `/plan` conserve ses outils de lecture. Utilise `/code` pour permettre les modifications.
+
+**Full reste actif après redémarrage.** Après la confirmation initiale, les outils, commandes, suppressions, appels MCP et délégations facturables sont autorisés sans nouvelle demande. Cela inclut les actions lancées depuis le téléphone associé. Le shell peut agir hors du projet avec les droits du compte. Les vérifications de chemins et de versions des fichiers, les budgets et les droits du système restent en vigueur. En cas d’envoi resté sans accusé de réception, un `/continue` explicite en mode `full` peut entraîner une deuxième facturation. La reconnexion du téléphone ne renvoie pas la demande. Reviens à `/permission ask` pour rétablir les confirmations.
+
+Le paramètre de lancement `asclii --permission read` ne change pas la préférence enregistrée. `--permissions` reste compatible avec les scripts existants. `--full-auto` correspond au mode `auto`.
 
 - `/connect session` ou `/connect deepseek session` garde la clé dans le processus courant. `/connect` utilise la protection DPAPI de ton compte Windows. `OPENAI_API_KEY` et `DEEPSEEK_API_KEY` ont priorité au prochain lancement pour leurs fournisseurs respectifs. `/logout` oublie la clé locale du fournisseur actif, `/logout deepseek` celle de DeepSeek. Les variables de ton PowerShell parent restent intactes.
 - Les données sont dans `%LOCALAPPDATA%\asclii`, ou dans `ASCLII_HOME` si tu le définis. Les corps de conversation et le journal sont chiffrés sous Windows. Les chemins de projet et métadonnées d’index, les réglages, modèles en cache, notes de mémoire et préréglages sont lisibles sur disque. Ne mets aucun secret dans les notes, hooks et modèles de texte.
@@ -364,7 +372,7 @@ asclii exec --window 8h --background "Relis le code du projet."
 asclii usage --all
 asclii exec --agent plan --read-only "Résume l'architecture du projet."
 asclii exec -m gpt-6.3-astra --effort high -i "src\main.py" "Explique ce fichier."
-asclii exec --permissions auto --json "Ajoute une doc courte à l'API."
+asclii exec --permission auto --json "Ajoute une doc courte à l'API."
 asclii exec --quiet -o reponse.md "Rédige un résumé de l'application."
 asclii exec --persistent --background "Relis le code et liste les tests manquants."
 asclii exec resume --last

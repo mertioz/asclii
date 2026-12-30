@@ -3,54 +3,49 @@ from __future__ import annotations
 from ..common import Problem, split_first, switch
 from ..motion import OBJECTS, PHASES, object_id, phase_id
 from ..palette import DEFAULT, available, current, fold, parse_choice, slug, store_choice
+from ..permissions import MODES
 from ..processes import keep_awake
 from ..state import Settings
 from ..ui import PETS
 from . import command
 
 GROUP = "Terminal"
-MODES = {
-    "ask": "Confirmer chaque édition et chaque commande système",
-    "read": "Lecture seule, sans shell ni MCP pour l’agent",
-    "auto": "Éditions structurées autorisées, shell sur confirmation",
-    "full": "Éditions et shell avec tes droits, sans confirmation",
-}
 
 
 @command(
-    "permissions",
+    "permission",
     "Sécurité",
-    "Régler les autorisations du terminal actuel",
+    "Choisir et enregistrer les autorisations du PC et du mobile",
     "",
-    "[ask | read | auto | full | default read | default ask]",
+    "[ask | auto | full | read | status]",
 )
-def permissions(a, arg, key):
-    if arg in ("default read", "default ask"):
-        mode = arg.split()[1]
-        a.cfg.read_only = mode == "read"
-        a.configure()
-        a.permission = mode
-        a.ui.ok(f"{mode} · pour cette session et les prochains lancements.")
+def permission(a, arg, key):
+    arg = arg.lower()
+    if arg == "status" or (not arg and not a.ui.interactive):
+        a.ui.info(f"Mode actuel · {a.permission} · {MODES[a.permission]}")
+        a.ui.info(f"Prochains lancements · {a.cfg.permission}")
+        if not arg:
+            a.ui.table(("Mode", "Autorisations"), list(MODES.items()))
         return
     if not arg:
-        arg = a.ui.pick("Autorisations", list(MODES.items()), selected=a.permission)
+        arg = a.ui.pick("Autorisations · PC et mobile", list(MODES.items()), selected=a.permission)
         if not arg:
             return
-    arg = {"read-only": "read", "workspace-write": "auto", "default": "ask", "full-access": "full"}.get(
-        arg, arg
-    )
     if arg not in MODES:
-        raise Problem("Valeurs · ask, read, auto ou full.")
+        raise Problem("Choisis ask, auto, full ou read.")
     if (
         arg == "full"
-        and a.permission != "full"
+        and (a.permission != "full" or a.cfg.permission != "full")
         and not a.ui.confirm(
-            "Autoriser l’agent à exécuter des commandes sans confirmation, y compris hors projet, avec tes droits pour ce terminal ?"
+            "Activer full sur le PC et le téléphone, y compris après redémarrage ? "
+            "Commandes shell, suppressions, outils externes et délégations payantes seront autorisés "
+            "sans autre confirmation, avec les droits de ton compte, y compris hors projet."
         )
     ):
+        a.ui.info("Mode inchangé · " + a.permission)
         return
-    a.permission = arg
-    a.ui.ok(f"{arg} · {MODES[arg]}")
+    a.set_permission(arg)
+    a.ui.ok(f"{arg} · {MODES[arg]} · enregistré sur le PC et le mobile")
 
 
 @command("approve", "Sécurité", "Réessayer une action refusée après réexamen des arguments")
@@ -61,7 +56,7 @@ def approve(a, arg, key):
     if a.permission == "read" or not a.toolbox().can_write:
         raise Problem("La lecture seule interdit cette action.")
     box, (name, args) = a.last_denied
-    if not a.ui.confirm(f"Autoriser une seule fois {name} ?\n{args}"):
+    if not a.approve(f"Autoriser une seule fois {name} ?\n{args}"):
         return
     changes = []
 
@@ -503,6 +498,7 @@ def reload_settings(a, arg, key):
     a.idle()
     a.cfg = Settings.load(a.store.home)
     a.store.config = a.ui.cfg = a.cfg
+    a.refresh_permission()
     a.client.organization = a.cfg.organization
     a.client.project = a.cfg.project
     a.ui.refresh()

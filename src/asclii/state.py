@@ -28,6 +28,7 @@ from .common import (
     timestamp,
     write_json,
 )
+from .permissions import MODES
 
 
 def data_home() -> Path:
@@ -260,7 +261,8 @@ class Settings:
     vim: bool = False
     raw: bool = False
     privacy: bool = False
-    read_only: bool = False
+    permission: str = "ask"
+    persistent: bool = False
     timestamps: bool = False
     thinking: bool = False
     memory: bool = True
@@ -288,6 +290,14 @@ class Settings:
     enabled_plugins: list = field(default_factory=list)
     recent_models: list = field(default_factory=list)
 
+    @property
+    def read_only(self):
+        return self.permission == "read"
+
+    @property
+    def selection(self):
+        return self.model, self.effort, self.persistent
+
     @classmethod
     def load(cls, home: Path) -> Settings:
         path = home / "config.json"
@@ -301,6 +311,15 @@ class Settings:
                 if type(value) is not type(getattr(result, item.name)):
                     raise Problem(f"Valeur incorrecte pour {item.name} dans {path}.")
                 setattr(result, item.name, value)
+        if "permission" not in data and data.get("read_only") is True:
+            result.permission = "read"
+        if result.permission not in MODES:
+            raise Problem("Autorisation invalide dans les réglages ASCLII.")
+        if result.persistent:
+            from .models import is_astra
+
+            if not is_astra(result.model):
+                raise Problem("Le réglage Persistent nécessite un modèle Astra compatible.")
         if "optimization" not in data and result.context_chars == 110000:
             result.context_chars = 32000
         if result.optimization not in ("balanced", "eco"):
@@ -312,6 +331,7 @@ class Settings:
             and 4000 <= result.context_chars <= 2000000
         ):
             raise Problem(f"Limites incorrectes dans {path}. Consulte le guide de configuration.")
+        result._baseline = asdict(result)
         return result
 
     def temporary(self, name, value):
@@ -323,10 +343,37 @@ class Settings:
     def pin(self, name):
         getattr(self, "_overrides", {}).pop(name, None)
 
-    def save(self, home: Path):
-        # Les options d'une exécution isolée ne doivent pas devenir permanentes
-        # lors de l'enregistrement d'une autre préférence, par exemple /theme.
-        write_json(home / "config.json", {**asdict(self), **getattr(self, "_overrides", {})})
+    def refresh_shared(self, home):
+        """Les menus du PC et du mobile partagent le même profil, même sur deux fils différents."""
+        current = Settings.load(home)
+        if not hasattr(self, "_baseline"):
+            self._baseline = asdict(self)
+        changed = False
+        for key in ("permission", "model", "effort", "persistent", "thinking", "recent_models"):
+            value = getattr(current, key)
+            if value != getattr(self, key):
+                changed = True
+                setattr(self, key, value)
+                self._baseline[key] = current._baseline[key]
+        return changed
+
+    def save(self, home: Path, *, force=()):
+        # Éviter qu’un changement de thème depuis une autre fenêtre rétablisse
+        # une ancienne permission ou sépare l’effort du modèle qui lui correspond.
+        from .updates import _lock
+
+        values = {**asdict(self), **getattr(self, "_overrides", {})}
+        baseline = getattr(self, "_baseline", {})
+        dirty = set(force) | {k for k, v in values.items() if v != baseline.get(k)}
+        selection = {"model", "effort", "persistent"}
+        if dirty & selection:
+            dirty.update(selection)
+        home.mkdir(parents=True, exist_ok=True)
+        with _lock(home / "config.lock"):
+            saved = asdict(Settings.load(home))
+            saved.update({k: values[k] for k in dirty})
+            write_json(home / "config.json", saved)
+        self._baseline = values
 
 
 @dataclass

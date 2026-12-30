@@ -15,10 +15,11 @@ from pathlib import Path
 
 from websockets.sync.client import connect
 
-from .mobile import serve
+from .mobile import MobileHost
 
 BASE = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "asclii/mobile"
 ACTIVE = threading.Lock()
+HOST = MobileHost()
 
 
 def context(base):
@@ -40,7 +41,7 @@ def terminal(raw, tls, pin, mode):
         try:
             stream.settimeout(100)
             print(f"Téléphone authentifié · {mode}", flush=True)
-            serve(stream, mode)
+            HOST.attach(stream, mode)
         finally:
             print("Téléphone déconnecté", flush=True)
             ACTIVE.release()

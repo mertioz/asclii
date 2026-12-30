@@ -54,7 +54,7 @@ class Registry:
             "review",
             "sessions",
             "diff",
-            "permissions",
+            "permission",
             "status",
             "exit",
         ]

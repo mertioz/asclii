@@ -95,7 +95,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/checkpoint [nom \| list \| remove nom]` | Poser un repère avant une série d’éditions | — |
 | `/compact [local \| ai]` | Réduire le contexte actif en conservant la transcription | — |
 | `/copy [code \| numéro \| session]` | Copier la dernière réponse ou un bloc de code | — |
-| `/delete` | Supprimer la conversation locale après confirmation | — |
+| `/delete` | Supprimer la conversation locale | — |
 | `/export [fichier.md \| fichier.json]` | Exporter les messages en Markdown ou JSON | — |
 | `/fork [numéro du tour]` | Créer une branche de conversation, sans modifier les fichiers | — |
 | `/import [fichier.json \| codex [uuid] \| claude [uuid]]` | Importer un export ASCLII ou les messages Codex et Claude | — |
@@ -118,7 +118,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | Commande | Fonction | Alias |
 | --- | --- | --- |
 | `/approve` | Réessayer une action refusée après réexamen des arguments | — |
-| `/permissions [ask \| read \| auto \| full \| default read \| default ask]` | Régler les autorisations du terminal actuel | — |
+| `/permission [ask \| auto \| full \| read \| status]` | Choisir et enregistrer les autorisations du PC et du mobile | — |
 
 ## Terminal
 

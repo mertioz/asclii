@@ -15,7 +15,7 @@ from asclii.state import Session
 
 
 @contextmanager
-def phone(env):
+def phone(env, host=None):
     desktop, phone = socket.socketpair()
     phone.settimeout(4)
     failures = []
@@ -23,7 +23,10 @@ def phone(env):
     def run():
         with desktop:
             try:
-                serve(desktop, "Wi-Fi", home=env.home, root=env.root)
+                if host is None:
+                    serve(desktop, "Wi-Fi", home=env.home, root=env.root)
+                else:
+                    host.attach(desktop, "Wi-Fi")
             except (EOFError, ConnectionError):
                 return
             except Exception as exc:
@@ -38,6 +41,7 @@ def phone(env):
             load_commands().commands
         )
         assert packet["transport"] == "Wi-Fi"
+        ui.hello = packet
         yield ui
     finally:
         phone.close()
@@ -73,7 +77,7 @@ def test_history_navigation_live_changes_and_permissions(env):
         env.store.save(s)
         ui.send("sync")
         assert receive(ui, "pong")[0]["items"][-1][1] == "nouvelle réponse"
-        ui.send("run", text="/permissions full")
+        ui.send("run", text="/permission full")
         prompt = receive(ui, "prompt")[-1]
         assert prompt["mode"] == "confirm"
         ui.send("reply", nonce="périmé", value="yes")
@@ -175,3 +179,196 @@ def test_mobile_command_aliases_and_model_choice(env):
         assert receive(ui)[0]["type"] == "demo"
         ui.send("run", text="/q")
         assert receive(ui)[-1]["closed"]
+
+
+def test_shared_profile_reconnect_live_refresh_and_provider_isolation(env):
+    from asclii.state import Settings
+
+    other = Session(str(env.root), "deepseek-flash")
+    env.store.save(other)
+    s = Session(str(env.root), "gpt-4o", "auto")
+    s.turns = [{"user": "ancien", "assistant": "préserver", "model": s.model}]
+    env.store.save(s)
+    cfg = Settings.load(env.home)
+    cfg.model = "gpt-6.2-sol"
+    cfg.effort = "high"
+    cfg.permission = "full"
+    cfg.thinking = True
+    cfg.save(env.home)
+    with phone(env) as ui:
+        assert ui.hello["permission"] == "full" and ui.hello["reasoning_summary"]
+        ui.send("reopen", id=s.id)
+        events = receive(ui)
+        assert events[-2]["model"] == cfg.model and events[-2]["effort"] == "high"
+        assert events[0]["items"][0][1] == "préserver"
+        assert env.store.get(s.id).model == "gpt-4o"
+        cfg.effort = "low"
+        cfg.permission = "auto"
+        cfg.save(env.home)
+        ui.send("sync")
+        state = receive(ui, "pong")[0]
+        assert state["effort"] == "low" and state["permission"] == "auto"
+        ui.send("run", text="/permission ask")
+        assert receive(ui)[-2]["permission"] == "ask" and Settings.load(env.home).permission == "ask"
+        cfg.model = "deepseek-flash"
+        cfg.effort = "max"
+        cfg.save(env.home)
+        ui.send("sync")
+        events = receive(ui, "pong")
+        assert events[0]["items"] == [] and events[-2]["model"] == cfg.model
+        assert events[-2]["permission"] == "ask"
+        assert env.store.get(s.id).turns == s.turns
+    with phone(env) as ui:
+        ui.send("reopen", id=s.id)
+        events = receive(ui)
+        assert events[-2]["model"] == cfg.model
+        assert not any(e["type"] == "history" for e in events)
+
+
+def test_mobile_persistent_reasoning_and_pending_turn(env):
+    from asclii.state import Settings
+
+    cfg = Settings.load(env.home)
+    cfg.effort = "max"
+    cfg.persistent = True
+    cfg.save(env.home)
+    old = Session(str(env.root), "gpt-5.4", "low")
+    old.pending = {"stage": "send", "model": old.model}
+    env.store.save(old)
+    with phone(env) as ui:
+        assert ui.hello["effort"] == "persistent"
+        ui.send("reopen", id=old.id)
+        actual = receive(ui)[-2]
+        assert actual["model"] == old.model and actual["effort"] == "low" and actual["pending"]
+
+
+@pytest.mark.parametrize("reconnect", [True, False])
+def test_finish_after_disconnect(env, monkeypatch, reconnect):
+    from asclii.mobile import MobileHost
+    from asclii.state import Settings
+
+    host = MobileHost(home=env.home, root=env.root)
+    waiting = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    requests = []
+
+    def mock(req):
+        requests.append(json.loads(req.content))
+        i = len(requests)
+        if i == 1:
+            waiting.set()
+            assert release.wait(5)
+        if i == 5:
+            return httpx.Response(200, json={"status": "completed", "output_text": "Terminé et vérifié"})
+        calls = [
+            ("write_file", {"path": "essai.txt", "content": "premier"}),
+            (
+                "edit_file",
+                {"path": "essai.txt", "old_text": "premier", "new_text": "modifié", "replace_all": False},
+            ),
+            ("run_shell", {"command": "echo verification", "timeout": 10}),
+            ("delete_file", {"path": "essai.txt"}),
+        ]
+        name, args = calls[i - 1]
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "function_call",
+                        "name": name,
+                        "arguments": json.dumps(args),
+                        "call_id": str(i),
+                    }
+                ],
+            },
+        )
+
+    original = OpenAI.__init__
+
+    def start(self, k="", org="", project="", **kw):
+        original(self, k, org, project, transport=httpx.MockTransport(mock))
+
+    monkeypatch.setattr(OpenAI, "__init__", start)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-local-api-credential")
+    original_release = host._release
+
+    def closed():
+        original_release()
+        finished.set()
+
+    monkeypatch.setattr(host, "_release", closed)
+    Settings(permission="full", effort="high").save(env.home)
+    with phone(env, host) as ui:
+        ui.send("run", text="Crée, modifie, vérifie et retire le fichier")
+        first = receive(ui, "working")[-1]["id"]
+        assert waiting.wait(3)
+    assert host.busy
+    if reconnect:
+        with phone(env, host) as ui:
+            assert ui.hello["busy"] and ui.hello["id"] == first
+            ui.send("sync")
+            assert receive(ui, "pong")[-1]["type"] == "pong"
+            release.set()
+            events = receive(ui)
+            assert not any(e["type"] == "prompt" for e in events)
+            assert any(e.get("text") == "Terminé et vérifié" for e in events)
+    else:
+        release.set()
+        assert finished.wait(5)
+        with phone(env, host) as ui:
+            assert not ui.hello["busy"] and ui.hello["recover"] == first
+            ui.send("reopen", id=first)
+            assert receive(ui)[0]["items"][-1][1] == "Terminé et vérifié"
+    final = env.store.get(first)
+    assert not final.pending and not final.turns[-1]["interrupted"]
+    assert len(final.turns[-1]["changes"]) == 3 and len(requests) == 5
+    assert all(r["reasoning"]["effort"] == "high" for r in requests)
+    assert "verification" in requests[3]["input"][-1]["output"]
+    assert not (env.root / "essai.txt").exists()
+
+
+def test_waiting_approval_survives_reconnect_and_only_once(env):
+    from asclii.mobile import MobileHost
+    from asclii.state import Settings
+
+    Settings(permission="auto").save(env.home)
+    host = MobileHost(home=env.home, root=env.root)
+    with phone(env, host) as ui:
+        ui.send("run", text="/shell echo ok")
+        old = receive(ui, "prompt")[-1]
+    assert host.busy and host.question
+    with phone(env, host) as ui:
+        assert ui.hello["busy"]
+        new = receive(ui, "prompt")[-1]
+        assert new["title"] == old["title"] and new["nonce"] != old["nonce"]
+        ui.send("reply", nonce=new["nonce"], value="yes")
+        events = receive(ui)
+        outputs = [e for e in events if e.get("kind") == "tool_result"]
+        assert len(outputs) == 1 and "ok" in outputs[0]["text"]
+
+
+def test_full_mobile_explicit_then_persistent(env):
+    from asclii.state import Settings
+
+    with phone(env) as ui:
+        ui.send("run", text="/permission")
+        menu = receive(ui, "prompt")[-1]
+        assert [row[0] for row in menu["items"]] == ["ask", "auto", "full", "read"]
+        ui.send("reply", nonce=menu["nonce"], value="2")
+        confirm = receive(ui, "prompt")[-1]
+        assert confirm["mode"] == "confirm" and "redémarrage" in confirm["title"]
+        ui.send("reply", nonce=confirm["nonce"], value="yes")
+        assert receive(ui)[-2]["permission"] == "full"
+    assert Settings.load(env.home).permission == "full"
+    with phone(env) as ui:
+        assert ui.hello["permission"] == "full"
+        ui.send("run", text="!echo test")
+        events = receive(ui)
+        assert any(e.get("kind") == "tool_result" for e in events)
+        assert all(e.get("type") != "prompt" for e in events)
+        ui.send("run", text="/permission auto")
+        assert receive(ui)[-2]["permission"] == "auto"
+    assert Settings.load(env.home).permission == "auto"

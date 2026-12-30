@@ -22,6 +22,7 @@ from prompt_toolkit.styles import Style
 from .common import redact
 from .models import DEEPSEEK, MODELS, PROVIDERS, VERCEL, efforts, provider_for
 from .palette import available
+from .permissions import MODES
 from .ui import PETS
 
 
@@ -195,7 +196,7 @@ class Suggestions(Completer):
                 "budget": ["tokens", "usd", "off"],
                 "usage": ["last", "project", "all", "key", "keys"],
                 "effort": efforts(app.s.model, app.client, local=True) if canonical == "effort" else (),
-                "permissions": ["ask", "read", "auto", "full", "default read", "default ask"],
+                "permission": [*MODES, "status"],
                 "goal": ["status", "pause", "resume", "clear", "done"],
                 "mcp": ["list", "add", "connect", "disconnect", "login", "remove", "tools", "call"],
                 "skills": list(app.ext.skills),

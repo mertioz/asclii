@@ -20,6 +20,7 @@ from .models import (
     provider_for,
     validate_effort,
 )
+from .permissions import automatic
 from .processes import Jobs, keep_awake
 from .provider import make_client
 from .state import Session, Store
@@ -30,7 +31,7 @@ from .workspace import Workspace
 
 
 class App:
-    def __init__(self, store: Store, ui: UI, session: Session, *, permission="ask", client=None):
+    def __init__(self, store: Store, ui: UI, session: Session, *, permission=None, client=None):
         self.store = store
         self.cfg = store.config
         self.ui = ui
@@ -40,7 +41,8 @@ class App:
         self.clients = {client.provider: client} if client is not None else {}
         self.transport = client.transport if client is not None else None
         self.key_stamps = {}
-        self.permission = permission
+        self.permission_override = permission is not None
+        self.permission = permission or self.cfg.permission
         self.servers = {}
         self.jobs = Jobs()
         self.updates = Updates(store.home, self.cfg)
@@ -102,7 +104,7 @@ class App:
         if provider != self.client.provider or self.s.model != model:
             self.change_model(model, remember=remember)
         elif remember and self.cfg.model != model:
-            self.cfg.model, self.cfg.effort = model, self.s.effort
+            self.cfg.model, self.cfg.effort, self.cfg.persistent = model, self.s.effort, self.s.persistent
             self.configure()
 
     def openai_only(self):
@@ -164,7 +166,13 @@ class App:
             raise Problem("Tour en attente. /continue, /cancel ou /new avant cette action.")
 
     def new(self, root=None, agent=None):
-        return Session(str(root or self.ws.root), self.s.model, self.s.effort, agent or self.s.agent)
+        return Session(
+            str(root or self.ws.root),
+            self.s.model,
+            self.s.effort,
+            agent or self.s.agent,
+            persistent=self.s.persistent,
+        )
 
     def resolve_agent(self, agent):
         agent = AGENT_ALIASES.get(agent.lower(), agent.lower())
@@ -202,6 +210,7 @@ class App:
             prior = self.cfg.model
             self.cfg.model = name
             self.cfg.effort = effort
+            self.cfg.persistent = self.s.persistent
             self.cfg.recent_models = list(dict.fromkeys([name, prior, *self.cfg.recent_models]))[:10]
             self.configure()
         self.saved()
@@ -212,6 +221,9 @@ class App:
         if on and not is_astra(self.s.model):
             raise Problem("Sélectionne /model gpt-6.3-astra avant d’activer Persistent.")
         self.s.persistent = on
+        if self.s.model == self.cfg.model:
+            self.cfg.persistent = on
+            self.configure()
         self.saved()
         if on:
             self.ui.warn(
@@ -237,11 +249,34 @@ class App:
             secret=self.client.key,
         )
 
+    def approve(self, question, action="command"):
+        return automatic(self.permission, action) or self.ui.confirm(question)
+
+    def set_permission(self, mode):
+        old = self.cfg.permission
+        self.cfg.permission = mode
+        try:
+            self.cfg.save(self.store.home, force={"permission"})
+        except Exception:
+            self.cfg.permission = old
+            raise
+        self.permission_override = False
+        self.permission = mode
+
+    def refresh_permission(self):
+        if not self.permission_override:
+            self.permission = self.cfg.permission
+
     def run_hook(self, event):
         hook = self.cfg.hooks.get(event)
-        if hook and hook.get("enabled") and self.permission != "read" and self.ui.interactive:
+        if (
+            hook
+            and hook.get("enabled")
+            and self.permission != "read"
+            and (self.ui.interactive or self.permission == "full")
+        ):
             cmd = hook["command"]
-            if self.ui.confirm(f"Hook {event} · exécuter dans le shell ?\n{cmd}"):
+            if self.approve(f"Hook {event} · exécuter dans le shell ?\n{cmd}"):
                 self.ui.tool_result(self.jobs.start(cmd, self.ws.root, self.cfg.shell_timeout))
 
     def ask(
@@ -432,6 +467,8 @@ class App:
         text = text.strip()
         if not text:
             return None
+        self.cfg.refresh_shared(self.store.home)
+        self.refresh_permission()
         for provider, stamp in list(self.key_stamps.items()):
             if self.store.vaults[provider].stamp() != stamp:
                 self.refresh_keys(provider)
