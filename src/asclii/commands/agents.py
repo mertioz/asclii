@@ -167,8 +167,10 @@ def goal(a, arg, key):
         )
 
 
-@command("background", GROUP, "Envoyer une tâche OpenAI et détacher le suivi", "", "[2h | 8h] demande")
+@command("background", GROUP, "Détacher une tâche en mode continu ou chez OpenAI", "", "[2h | 8h] demande")
 def background(a, arg, key):
+    if a.s.continuous and arg:
+        return a.ask(arg, detach=True)
     a.openai_only()
     if not arg:
         raise Problem("Donne une demande à exécuter. Utilise /continue pour reprendre le suivi.")

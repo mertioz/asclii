@@ -5,6 +5,7 @@ import json
 import os
 import re
 
+from .. import continuous as cont
 from ..common import Problem, atomic_write, clip, fingerprint, redact, short_path, unquote
 from ..context import import_messages, transcript, transcript_paths
 from ..engine import abandon, account_signature, finish_turn
@@ -26,7 +27,9 @@ def show_session(a, s):
     a.ui.info(f"{short_path(s.cwd)} · {s.model} · {len(s.turns)} tours")
     if s.last:
         a.ui.answer(clip(s.last, 5000))
-    if s.pending:
+    if s.pending.get("continu"):
+        a.ui.info("Suivi du travail · /continu status")
+    elif s.pending:
         a.ui.warn("Tour en attente. /continue pour reprendre, /cancel pour l’arrêter.")
 
 
@@ -105,6 +108,16 @@ def cancel(a, arg, key):
     p = s.pending
     if not p:
         a.ui.info("Aucun tour en attente.")
+        return
+    if job := p.get("continu"):
+        if cont.running(a.store.home, job):
+            cont.signal(a.store.home, job, "cancel")
+            a.ui.info("Annulation demandée à la fin de l’étape en cours.")
+            return
+        with cont.lease(a.store.home, job):
+            job["phase"] = "cancelled"
+            abandon(s, a.store, "Tour annulé")
+        a.ui.ok("Tour local arrêté. Les modifications déjà faites sont conservées.")
         return
     if p.get("stage") == "poll":
         client = KeyRoute(a.client, a.ui).resume(account_signature, p.get("account"))

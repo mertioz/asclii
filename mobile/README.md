@@ -20,6 +20,10 @@ Ouvre **Options → Autorisations** ou tape `/permission`. Le mode affiché dans
 
 Au premier plan, le téléphone relit les préférences du PC environ toutes les huit secondes. Il applique le modèle, l’effort et les réglages de raisonnement au prochain tour disponible. Une conversation en attente garde ses paramètres en cours. Un changement de fournisseur ouvre un fil indépendant. L’ancien reste disponible dans le menu des conversations.
 
+### Mode continu
+
+Dans **Options → Continu · 24 h**, active le mode sur le modèle choisi. Pour une seule demande, tape `/continu` suivi de ta consigne. Touche la ligne de progression pendant le travail pour consulter l’état, suspendre ou annuler la tâche. Après une pause, touche le niveau d’effort pour reprendre ou renouveler l’échéance. Le PC doit rester éveillé et connecté. Chaque vérification du modèle peut consommer des tokens supplémentaires. Avec GPT-6.3 Astra, le menu propose **Persistent · Astra**.
+
 ### Effort et clés de secours
 
 Touche le niveau près du profil ou saisis `/variant` pour voir les efforts du modèle. Dans **Options → Clés API**, ajoute des clés en saisie masquée, teste leur catalogue ou déplace une clé à la position voulue. Les secrets sont conservés sur le PC. Les compteurs par clé restent accessibles avec `/usage keys`. Les règles de bascule et de récupération figurent dans le [guide du CLI](../README.md#priorité-des-clés-api).

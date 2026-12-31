@@ -50,6 +50,7 @@ class Registry:
             "agent",
             "effort",
             "persistent",
+            "continu",
             "plan",
             "review",
             "sessions",

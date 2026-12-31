@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from . import continuous as cont
 from .commands import load_commands
 from .common import Problem, redact, timestamp
 from .context import expand_mentions
@@ -63,6 +64,7 @@ class App:
         self.branch = ""
         self.last_denied = None
         self.running = True
+        self.worker_enabled = False
         self.in_loop = False
         self.models_seen = []
         self.switch_session(session)
@@ -116,6 +118,7 @@ class App:
             self.change_model(model, remember=remember)
         elif remember and self.cfg.model != model:
             self.cfg.model, self.cfg.effort, self.cfg.persistent = model, self.s.effort, self.s.persistent
+            self.cfg.continuous = self.s.continuous
             self.configure()
 
     def openai_only(self):
@@ -183,6 +186,7 @@ class App:
             self.s.effort,
             agent or self.s.agent,
             persistent=self.s.persistent,
+            continuous=self.s.continuous,
         )
 
     def resolve_agent(self, agent):
@@ -191,7 +195,7 @@ class App:
             raise Problem("Agent inconnu. Consulte /agent.")
         return agent
 
-    def change_model(self, model, *, remember=True, effort="auto"):
+    def change_model(self, model, *, remember=True, effort="auto", fixed=False):
         self.idle()
         name = normalize(model)
         validate_effort(name, effort, self.model_client(name))
@@ -210,6 +214,9 @@ class App:
         if self.s.persistent and not is_astra(name):
             self.ui.warn("Persistent désactivé pour ce modèle.")
             self.s.persistent = False
+        if (fixed or name != self.s.model) and self.s.continuous:
+            self.ui.info("Continu désactivé pour cette sélection.")
+            self.s.continuous = False
         self.s.model = name
         self.s.effort = effort
         self.s.fast = False
@@ -222,13 +229,34 @@ class App:
             self.cfg.model = name
             self.cfg.effort = effort
             self.cfg.persistent = self.s.persistent
+            self.cfg.continuous = self.s.continuous
             self.cfg.recent_models = list(dict.fromkeys([name, prior, *self.cfg.recent_models]))[:10]
             self.configure()
         self.saved()
         self.ui.title(self.s)
 
+    def continuous(self, on):
+        self.idle()
+        if on:
+            cont.require(self.s.model)
+            if self.s.remote or self.s.completion_window != "soonest":
+                raise Problem("Désactive /remote et les fenêtres différées avant /continu.")
+        self.s.continuous = on
+        if self.s.model == self.cfg.model:
+            self.cfg.continuous = on
+            self.configure()
+        self.saved()
+        if on:
+            self.ui.warn(
+                "Continu actif · jusqu’à 24 h par demande sur ce PC · plusieurs appels facturables. /budget pour régler les seuils."
+            )
+        else:
+            self.ui.ok("Continu désactivé · effort " + self.s.effort)
+
     def persistent(self, on=True):
         self.idle()
+        if on and self.s.continuous:
+            raise Problem("Désactive /continu avant /persistent.")
         if on and not is_astra(self.s.model):
             raise Problem("Sélectionne /model gpt-6.3-astra avant d’activer Persistent.")
         self.s.persistent = on
@@ -247,7 +275,11 @@ class App:
         s = session or self.s
         role = agent or s.agent
         writable = self.ext.agents.get(role, ("", "", False))[2] and not read_only
-        callback = self.child if delegate and role == "orchestrator" and not s.persistent else None
+        callback = (
+            self.child
+            if delegate and role == "orchestrator" and not s.persistent and not s.continuous
+            else None
+        )
         return Toolbox(
             self.ws,
             ui or self.ui,
@@ -301,7 +333,26 @@ class App:
         search=False,
         window=None,
         quick=False,
+        continuous=None,
     ):
+        active = (
+            bool(self.s.pending.get("continu"))
+            if resume
+            else (self.s.continuous if continuous is None else continuous)
+        )
+        if active:
+            cont.require(self.s.model)
+        if (
+            active
+            and not resume
+            and (
+                quick
+                or getattr(self, "quick", False)
+                or self.s.remote
+                or self.s.completion_window != "soonest"
+            )
+        ):
+            raise Problem("Continu s’utilise sans /quick, /remote ni fenêtre différée.")
         if not resume:
             self.idle()
             guard(self.s, self.s.model, fast=self.s.fast)
@@ -316,6 +367,15 @@ class App:
         box = self.toolbox(agent)
         engine = Engine(self.store, self.client, self.ui, box, self.ext)
         quick = quick or bool(getattr(self, "quick", False))
+        if active and (detach or self.worker_enabled):
+            if self.servers or self.jobs.active():
+                if detach:
+                    raise Problem("Un serveur MCP ou un processus local est attaché à ce terminal.")
+                self.ui.warn("Continu dans cette fenêtre · garde-la ouverte pour les outils connectés.")
+            elif self.client.transport is None:
+                from .continuous_worker import launch
+
+                engine.runner = lambda session, background: launch(self, session, background)
         if self.cfg.caffeinate:
             keep_awake(True)
         try:
@@ -326,7 +386,7 @@ class App:
 
                 return dispatch(self, self.s.model, text)
             if resume:
-                result = engine.run(self.s)
+                result = engine.run(self.s, detach=detach)
             else:
                 items = expand_mentions(self.ws, text, self.attachments, self.client.key)
                 if items:
@@ -343,9 +403,15 @@ class App:
                     search=search,
                     window=window,
                     quick=quick,
+                    continuous=active,
                 )
                 self.attachments = []
-            if result and not quick and self.ext.agents.get(agent, ("", "", False))[2]:
+            if (
+                result
+                and not engine.runner
+                and not quick
+                and self.ext.agents.get(agent, ("", "", False))[2]
+            ):
                 self.run_hook("after")
             if result:
                 details = {}
@@ -367,8 +433,8 @@ class App:
         role = self.resolve_agent(agent)
         if model_info(self.s.model)["api"] not in ("responses", "chat_completions"):
             raise Problem("Les agents nécessitent un modèle textuel.")
-        if self.s.persistent:
-            raise Problem("Termine le tour Persistent puis désactive /persistent avant le multi-agent.")
+        if self.s.persistent or self.s.continuous:
+            raise Problem("Désactive /persistent ou /continu avant le multi-agent.")
         session = self.s.fork() if side else self.new(agent=role)
         session.parent = self.s.id
         session.agent = role
@@ -478,6 +544,14 @@ class App:
         text = text.strip()
         if not text:
             return None
+        if self.s.pending.get("continu") and self.s.revision:
+            current = self.store.get(self.s.id)
+            if current.revision != self.s.revision:
+                self.switch_session(current)
+                if not current.pending and current.last:
+                    self.ui.answer(current.last)
+                    if text.split()[0].lower() in ("/continue", "/cancel"):
+                        return current.last
         self.cfg.refresh_shared(self.store.home)
         self.refresh_permission()
         for provider, stamp in list(self.key_stamps.items()):
@@ -537,6 +611,8 @@ class App:
             self.ui.close_screen()
             if self.s.revision and not self.s.pending:
                 self.ui.info(f"Reprise · asclii resume {self.s.short}")
-        if self.s.pending:
+        if self.s.pending.get("continu"):
+            self.ui.info(f"Suivi · asclii --resume {self.s.short} /continu status")
+        elif self.s.pending:
             self.ui.warn(f"Tour enregistré. Reprise avec asclii resume {self.s.short} puis /continue.")
         return 1 if failures and not self.ui.interactive else 0

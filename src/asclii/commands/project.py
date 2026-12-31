@@ -177,7 +177,9 @@ def context(a, arg, key):
                 ("Total texte indicatif", f"≈ {approximate} tokens"),
                 (
                     "Effort",
-                    "Persistent"
+                    "Continu · 24 h"
+                    if data.get("continu")
+                    else "Persistent"
                     if data["options"].get("persistent")
                     else data["options"].get("effort", "auto"),
                 ),

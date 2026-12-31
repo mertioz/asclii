@@ -1,6 +1,6 @@
 # Commandes ASCLII
 
-Le terminal propose **111 commandes** et **11 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
+Le terminal propose **112 commandes** et **11 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
 
 Les crochets signalent les arguments facultatifs. Les commandes personnelles s’ajoutent à cette liste.
 
@@ -22,6 +22,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | --- | --- | --- |
 | `/budget [nombre \| tokens N \| usd montant \| off]` | Régler les pauses par appels, tokens et coût estimé de cette session | — |
 | `/connect [openai \| deepseek \| vercel] [session \| status \| --stdin]` | Connecter OpenAI, DeepSeek ou Vercel AI Gateway en saisie masquée | — |
+| `/continu [on \| off \| status \| pause \| renew \| demande]` | Poursuivre et vérifier une tâche sur ce PC pendant 24 h au maximum | — |
 | `/daybreak [blue \| off \| status]` | Choisir le programme OpenAI autorisé pour le projet | — |
 | `/eco [on \| off \| status]` | Réduire le contexte et l’effort automatique sans changer de modèle | — |
 | `/effort [niveau]` | Régler l’effort du modèle | `/variant` |
@@ -44,7 +45,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | --- | --- | --- |
 | `/agent [profil] [tâche]` | Choisir un profil et lui confier une tâche | — |
 | `/ask [question]` | Poser une question sans modifier le projet | — |
-| `/background [2h \| 8h] demande` | Envoyer une tâche OpenAI et détacher le suivi | — |
+| `/background [2h \| 8h] demande` | Détacher une tâche en mode continu ou chez OpenAI | — |
 | `/code [objectif]` | Développer et vérifier les changements | — |
 | `/debug [problème]` | Reproduire et corriger un problème | — |
 | `/docs [objectif]` | Activer la rédaction de documentation | — |

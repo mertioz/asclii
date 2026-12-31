@@ -163,7 +163,11 @@ def footer(a, p, w, scroll=0):
     bits = {
         "agent": s.agent,
         "model": s.model,
-        "mode": "Persistent 24 h" if s.persistent else s.effort,
+        "mode": "Continu 24 h"
+        if s.continuous or s.pending.get("continu")
+        else "Persistent 24 h"
+        if s.persistent
+        else s.effort,
         "tokens": f"{counts['input'] + counts['output']:,} tok".replace(",", " "),
         "permissions": perm,
         "cwd": s.root.name,

@@ -14,9 +14,10 @@ import time
 from pathlib import Path
 
 from . import __version__
+from . import continuous as cont
 from .application import App
 from .common import Problem, clip, short_path
-from .models import provider_for
+from .models import is_astra, provider_for
 from .state import Session, Store, data_home
 from .ui import UI
 
@@ -84,7 +85,12 @@ class MobileUI(UI):
         elif event == "working":
             self.partial = ""
             session = self.host.s
-            self.link.send("working", text=fields["text"], id=session.id if session.revision else "")
+            self.link.send(
+                "working",
+                text=fields["text"],
+                id=session.id if session.revision else "",
+                deadline=session.pending.get("deadline", "") if session.pending.get("continu") else "",
+            )
         elif "rows" in fields:
             self.link.send("table", headers=fields["headers"], rows=fields["rows"])
         elif "text" in fields:
@@ -140,7 +146,16 @@ def state(app):
     return {
         "model": s.model,
         "agent": s.agent,
-        "effort": "persistent" if s.persistent else s.effort,
+        "effort": "continu"
+        if s.continuous or s.pending.get("continu")
+        else "persistent"
+        if s.persistent
+        else s.effort,
+        "continu": bool(s.continuous or s.pending.get("continu")),
+        "native_persistent": is_astra(s.model),
+        "continu_eligible": cont.supported(s.model),
+        "continu_task": bool(s.pending.get("continu")),
+        "deadline": s.pending.get("deadline", "") if s.pending.get("continu") else "",
         "provider": app.client.name,
         "connected": bool(app.client.key),
         "permission": app.permission,
@@ -185,15 +200,20 @@ def align(app, *, switch=False):
     if provider_for(cfg.model) != app.client.provider:
         if not switch:
             return False
-        app.switch_session(Session(s.cwd, cfg.model, cfg.effort, s.agent, persistent=cfg.persistent))
+        app.switch_session(
+            Session(
+                s.cwd, cfg.model, cfg.effort, s.agent, persistent=cfg.persistent, continuous=cfg.continuous
+            )
+        )
         return True
-    if (s.model, s.effort, s.persistent) == cfg.selection:
+    if (s.model, s.effort, s.persistent) == cfg.selection and s.continuous == cfg.continuous:
         return False
     if s.model != cfg.model:
         s.fast = s.remote = False
         s.daybreak = ""
         s.completion_window = "soonest"
     s.model, s.effort, s.persistent = cfg.selection
+    s.continuous = cfg.continuous
     return True
 
 
@@ -281,7 +301,13 @@ class MobileHost:
             self.app = App(
                 store,
                 MobileUI(cfg, self),
-                Session(str(self.root), cfg.model, cfg.effort, persistent=cfg.persistent),
+                Session(
+                    str(self.root),
+                    cfg.model,
+                    cfg.effort,
+                    persistent=cfg.persistent,
+                    continuous=cfg.continuous,
+                ),
             )
             self.app.in_loop = True
         app = self.app
@@ -356,6 +382,17 @@ class MobileHost:
                         self.app.ui.warn(str(exc))
                 self.send("pong")
                 return
+            if op == "control":
+                pending = self.app.s.pending
+                job = pending.get("continu")
+                if job and request.get("id") == self.app.s.id:
+                    action = request.get("action")
+                    if action == "status":
+                        self.app.ui.info(cont.describe(pending))
+                    elif action in ("pause", "cancel") and cont.running(self.home, job):
+                        cont.signal(self.home, job, action)
+                        self.app.ui.info("Pause demandée." if action == "pause" else "Annulation demandée.")
+                return
             if self.busy:
                 self.app.ui.warn("Une tâche est déjà en cours sur le PC.")
                 return
@@ -392,7 +429,9 @@ class MobileHost:
                 return
             old = app.s
             previous_turns = len(old.turns)
-            if sync(app) and not text.startswith(("/resume ", "/new", "/sessions", "/permission")):
+            if sync(app) and not text.startswith(
+                ("/resume ", "/new", "/sessions", "/permission", "/continu", "/cancel")
+            ):
                 raise Problem(
                     "Le fil ou le modèle a changé sur le PC. Vérifie-le avant de renvoyer ta demande."
                 )

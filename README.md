@@ -6,7 +6,7 @@ Des agents de code OpenAI et DeepSeek dans le terminal, sous Linux et Windows. D
 
 ![Accueil animé sur fond noir carmin dans PowerShell](docs/apercu.png)
 
-[111 commandes et 11 alias](docs/commandes.md) · [Changements de commandes](docs/migration-commandes.md) · [Extensions locales](docs/extensions.md) · [Sources, compilation et tests](docs/developpement.md)
+[112 commandes et 11 alias](docs/commandes.md) · [Changements de commandes](docs/migration-commandes.md) · [Extensions locales](docs/extensions.md) · [Sources, compilation et tests](docs/developpement.md)
 
 ## Contrôler ASCLII depuis Android
 
@@ -16,7 +16,7 @@ L’application utilise le Wi-Fi local en priorité, puis un relais WebSocket si
 
 Pour vérifier la liaison, lance `asclii mobile status` sur le PC. `asclii mobile off` arrête le service et désactive son lancement automatique. `asclii mobile on` le réactive. L’installation du CLI seul n’active aucun accès distant.
 
-Le téléphone reprend le modèle et l’effort enregistrés sur le PC, y compris si son dernier fil utilisait une ancienne sélection chez le même fournisseur. Les choix explicites de mode Persistent et de synthèses de raisonnement sont également partagés. Une tâche déjà lancée conserve son contexte et ses réglages de génération. Les options de lancement ponctuelles comme `-m` et `--effort` restent locales.
+Le téléphone reprend le modèle et l’effort enregistrés sur le PC, y compris si son dernier fil utilisait une ancienne sélection chez le même fournisseur. Le mode continu, le mode Persistent et les synthèses de raisonnement sont également partagés. Une tâche déjà lancée conserve son contexte et ses réglages de génération. Les options de lancement ponctuelles comme `-m` et `--effort` restent locales.
 
 Si la liaison mobile se coupe, le travail déjà lancé continue sur le PC tant que la session et le service restent actifs. Une approbation peut être retrouvée en se reconnectant. Si le délai de trois minutes expire avant la réponse à une demande d’outil, le tour est suspendu. Utilise `/continue` pour reprendre l’étape. Les limites du fournisseur, un budget atteint ou une panne du PC peuvent toujours interrompre un tour.
 
@@ -280,6 +280,26 @@ L’effort accepte `auto`, `none`, `low`, `high` et `max`. Avec DeepSeek, `/effo
 `astra`, `sol`, `terra` et `luna` sont des raccourcis. Le choix interactif du modèle est conservé. Avec `asclii -m ...`, le choix vaut pour la session lancée. `/models cache` affiche le dernier inventaire connu et `/models refresh` le recharge. `/models all` consulte la [référence OpenAI](https://developers.openai.com/api/docs/models/all), y compris ses anciennes versions. L’inventaire hors ligne contient 110 modèles et 66 identifiants de versions au 15 décembre 2026. La présence d’un nom dans cette référence ne garantit aucun accès.
 
 Les agents de code utilisent principalement Responses. Les modèles texte limités à Chat Completions ou Completions suivent leur propre interface. Les fonctions de chaque modèle dépendent de ses capacités. Un modèle spécialisé peut produire un fichier, une transcription, des vecteurs ou une classification. Un modèle futur inconnu est essayé sur Responses si sa famille ne permet pas de reconnaître un autre point d’accès.
+
+### Mode continu local
+
+Pour une seule tâche, saisis par exemple `/continu Corrige le test qui échoue, puis relance la suite.` Pour l’activer sur les prochaines demandes, utilise `/continu on`. Le réglage du modèle enregistré est partagé entre le PC et le téléphone. `/continu` bascule ce réglage. `/continu off` restaure l’effort précédent. Changer de modèle ou choisir un effort fixe quitte le mode.
+
+ASCLII pilote les modèles de conversation de DeepSeek, Vercel et OpenAI qui utilisent Responses ou Chat Completions. **GPT-6.3 Astra utilise exclusivement [Persistent](#gpt-63-astra-et-persistent)**. Pour les autres modèles, le CLI conserve l’objectif et les résultats des outils, demande au modèle de vérifier sa première réponse, puis lui permet de poursuivre si nécessaire. Cette vérification par le même modèle peut laisser passer des erreurs. Le raisonnement interne du fournisseur reste inchangé.
+
+Chaque demande dispose de **24 h au maximum** à compter de son lancement, pauses comprises. Le modèle peut terminer plus tôt ou signaler un blocage. Lorsqu’il accepte les outils, il peut consulter l’horloge et attendre jusqu’à 300 secondes à la fois sur le PC sans appel réseau pendant l’attente. Une étape commencée peut finir après l’échéance. Les vérifications supplémentaires consomment des tokens et peuvent être facturées. Par défaut, le CLI fait une pause après 50 appels par exécution. Règle tes seuils avec `/budget` et consulte `/usage`.
+
+| Commande | Effet |
+| --- | --- |
+| `/continu status` | Affiche l’étape, les appels et l’échéance UTC. En pause, affiche aussi le brouillon disponible. |
+| `/continu pause` | Suspend le travail après l’étape en cours. |
+| `/continue` | Reprend le tour enregistré, avec le même contexte et la même échéance. |
+| `/continu renew` | Accorde 24 h à partir du renouvellement sur un tour suspendu. Reprends ensuite avec `/continue`. |
+| `/cancel` | Arrête la tâche après l’étape en cours. Les modifications déjà faites sont conservées. |
+
+Pour lancer un travail en arrière-plan sur le PC, utilise `/background ta demande` avec le mode actif ou, depuis le terminal, `asclii --continu --background exec "Corrige puis vérifie les tests"`. Pour le suivre depuis une autre fenêtre, tape `asclii --resume ID /continu status` avec l’identifiant affiché. Dans le terminal interactif, Ctrl+C détache le suivi du processus local. Garde la fenêtre ouverte si des outils MCP ou des processus y sont déjà attachés. Pour un script, indique explicitement `--background` pour détacher le travail.
+
+**Garde le PC allumé, éveillé et connecté.** Le téléphone peut se déconnecter. Le travail respecte `/permission`. Une demande d’accord sans terminal attaché suspend la tâche. Après une coupure, un plafond de sortie ou des tentatives sans progrès, consulte l’état puis reprends explicitement. Les options rapide, distante, différée et multi-agent sont incompatibles avec ce mode.
 
 ### GPT-6.3 Astra et Persistent
 

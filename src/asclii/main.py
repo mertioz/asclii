@@ -39,6 +39,8 @@ HELP = """Démarrage
   asclii exec --budget-usd 0.50 "Corrige et teste"
   asclii --window 8h --background "Analyse le dépôt"
   asclii exec --json "Explique ce projet"
+  asclii --continu                     travail et vérification sur ce PC, jusqu’à 24 h
+  asclii --continu --background exec "Teste et corrige le projet"
   asclii --persistent                   activer Persistent sur GPT-6.3 Astra
   asclii /help                          lister les commandes disponibles
 
@@ -113,11 +115,19 @@ def parser():
         default=None,
         help="raisonnement natif sur 24 h, avec stockage OpenAI",
     )
+    p.add_argument(
+        "--continu",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="travail continu local sur 24 h, hors GPT-6.3 Astra",
+    )
     p.add_argument("--fast", action="store_true", help="niveau de service Fast payant")
     p.add_argument(
         "--search", "--web", action="store_true", help="autoriser la recherche web pour cette demande"
     )
-    p.add_argument("--background", "--detach", action="store_true", help="détacher un tour OpenAI")
+    p.add_argument(
+        "--background", "--detach", action="store_true", help="détacher un tour continu local ou OpenAI"
+    )
     p.add_argument(
         "--permission",
         "--permissions",
@@ -170,6 +180,7 @@ def parser():
 
 
 def run(opt):
+    from . import continuous as cont
     from .application import App
     from .context import attach
     from .models import is_astra, normalize, preferred_model, provider_for, validate_effort
@@ -190,6 +201,8 @@ def run(opt):
         "/connect",
     ):
         raise Problem("--with-api-key s’utilise avec asclii login uniquement.")
+    if opt.output and opt.background:
+        raise Problem("--output exige d’attendre la réponse finale. Retire --background.")
     if opt.quiet and opt.json:
         raise Problem("Choisis --quiet ou --json.")
     store = Store(data_home())
@@ -227,7 +240,9 @@ def run(opt):
         session = store.get(resume, cwd)
         session.archived = False
     else:
-        session = Session(str(cwd), cfg.model, cfg.effort, persistent=cfg.persistent)
+        session = Session(
+            str(cwd), cfg.model, cfg.effort, persistent=cfg.persistent, continuous=cfg.continuous
+        )
     target_model = (
         normalize(opt.model, opt.provider or provider_for(session.model)) if opt.model else session.model
     )
@@ -243,12 +258,25 @@ def run(opt):
         session.model = target_model
         session.effort = "auto"
         session.persistent = False
+        session.continuous = False
     if opt.agent == "persistent":
         opt.persistent = True
         opt.agent = None
     if opt.effort == "persistent":
         opt.persistent = True
         opt.effort = None
+    if opt.continu and is_astra(session.model):
+        cont.require(session.model)
+    if opt.continu and (opt.effort or opt.persistent):
+        raise Problem("--continu ne se combine pas avec --effort ou --persistent.")
+    if opt.continu is not None:
+        session.continuous = opt.continu
+    if opt.effort or opt.persistent:
+        session.continuous = False
+    if session.continuous:
+        cont.require(session.model)
+        if opt.quick or opt.window not in (None, "soonest"):
+            raise Problem("Continu ne se combine pas avec --quick ou une fenêtre différée.")
     if opt.effort:
         if provider_for(session.model) != "vercel":
             validate_effort(session.model, opt.effort)
@@ -265,7 +293,9 @@ def run(opt):
         raise Problem("Persistent nécessite gpt-6.3-astra.")
     if opt.fast:
         session.fast = True
-    if provider_for(session.model) != "openai" and (session.fast or opt.background):
+    if provider_for(session.model) != "openai" and (
+        session.fast or (opt.background and not session.continuous and not session.pending.get("continu"))
+    ):
         raise Problem("Fast et l’exécution distante nécessitent OpenAI.")
     if opt.window:
         session.completion_window = opt.window
@@ -281,6 +311,11 @@ def run(opt):
             set_budget(session, "tokens", opt.budget_tokens)
         if opt.budget_usd is not None:
             set_budget(session, "usd", opt.budget_usd)
+    adjust_output = (
+        session.pending.get("continu", {}).get("truncated")
+        and opt.max_output_tokens is not None
+        and (words == ["/continue"] or (not words and (is_exec or op == "continue")))
+    )
     if session.pending and (
         opt.model
         or opt.agent
@@ -289,10 +324,17 @@ def run(opt):
         or opt.window
         or opt.quick
         or opt.eco is not None
-        or opt.max_output_tokens is not None
+        or (opt.max_output_tokens is not None and not adjust_output)
         or opt.persistent is not None
+        or opt.continu is not None
     ):
         raise Problem("Termine ou annule le tour en attente avant de changer son modèle ou ses options.")
+    if adjust_output:
+        session.pending["options"]["max_output_tokens"] = opt.max_output_tokens
+    if session.pending.get("continu") and (
+        adjust_output or opt.budget_tokens is not None or opt.budget_usd is not None
+    ):
+        store.save(session)
     permission = opt.permissions
     if opt.full_auto:
         permission = "auto"
@@ -302,8 +344,13 @@ def run(opt):
     app = App(store, ui, session, permission=permission)
     try:
         if (opt.model or opt.effort) and app.client.provider == "vercel":
-            validate_effort(session.model, session.effort, app.model_client(session.model))
+            validate_effort(
+                session.model,
+                "auto" if session.continuous else session.effort,
+                app.model_client(session.model),
+            )
         app.quick = opt.quick
+        app.worker_enabled = ui.interactive
         if opt.agent:
             session.agent = app.resolve_agent(opt.agent)
         if opt.attach:
@@ -321,6 +368,7 @@ def run(opt):
             "login": "connect",
             "auth": "connect",
             "connect": "connect",
+            "continu": "continu",
             "keys": "keys",
             "logout": "logout",
             "doctor": "doctor",
@@ -391,12 +439,14 @@ def run(opt):
             else:
                 result = app.ask(prompt, detach=opt.background, search=opt.search)
         elif resume and session.pending and (is_exec or op == "continue"):
-            result = app.ask(resume=True)
+            result = app.ask(resume=True, detach=opt.background)
         elif resume and not ui.interactive:
             ui.info(f"{session.short} · {session.name}")
             if session.last:
                 ui.answer(session.last)
-            if session.pending:
+            if session.pending.get("continu"):
+                ui.info(f"Suivi · asclii --resume {session.short} /continu status")
+            elif session.pending:
                 ui.info("Tour en attente. /continue pour le reprendre.")
             return 0
         elif resume and session.last:
@@ -409,7 +459,8 @@ def run(opt):
         if opt.interactive or not (words or is_exec or opt.background or result):
             return app.loop()
         if session.pending and opt.background:
-            ui.info(f"Reprise · asclii exec resume {session.short}")
+            if not session.pending.get("continu"):
+                ui.info(f"Reprise · asclii exec resume {session.short}")
             ui.emit("detached", session=session.id, response=session.pending.get("rid"))
         return 0
     except (KeyboardInterrupt, EOFError):
@@ -431,6 +482,10 @@ def main():
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     try:
+        if sys.argv[1:] == ["--continu-worker"]:
+            from .continuous_worker import worker
+
+            return worker()
         if sys.argv[1:] == ["--mobile-link"]:
             from .mobile_link import main as mobile_link
 

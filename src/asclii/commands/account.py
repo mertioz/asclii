@@ -8,6 +8,7 @@ import time
 import zipfile
 
 from .. import __version__
+from .. import continuous as cont
 from ..common import Problem, identifier, short_path, switch, timestamp
 from ..key_export import export_keys, list_keys
 from ..keyroute import KeyRoute
@@ -430,7 +431,8 @@ def model(a, arg, key):
     a.idle()
     parts = arg.rsplit(maxsplit=1)
     variant = "auto"
-    if len(parts) == 2 and parts[-1] in (*EFFORTS, "persistent"):
+    explicit = len(parts) == 2 and parts[-1] in (*EFFORTS, "persistent")
+    if explicit:
         arg, variant = parts
     name = normalize(arg, a.client.provider)
     if model_info(name).get("retired"):
@@ -446,8 +448,10 @@ def model(a, arg, key):
         a.ui.warn("Identifiant absent du dernier catalogue de ta clé. Tu peux tout de même l’essayer.")
     if is_astra(name) and variant != "persistent" and len(parts) == 2 and parts[-1] in efforts(name):
         a.s.persistent = False
-    a.change_model(name, effort="auto" if variant == "persistent" else variant)
+    a.change_model(name, effort="auto" if variant == "persistent" else variant, fixed=explicit)
     suffix = "Persistent actif" if a.s.persistent or variant == "persistent" else f"effort {a.s.effort}"
+    if a.s.continuous:
+        suffix = "Continu actif"
     a.ui.ok(f"{a.s.model} · {model_line(a.s.model)} · {suffix}")
     if variant == "persistent":
         a.persistent()
@@ -465,7 +469,7 @@ def effort(a, arg, key):
     client = a.model_client(a.s.model)
     options = efforts(a.s.model, client)
     if not arg:
-        active = "persistent" if a.s.persistent else a.s.effort
+        active = "continu" if a.s.continuous else "persistent" if a.s.persistent else a.s.effort
         if not a.ui.interactive or len(options) == 1:
             a.ui.info(f"{a.s.model} · effort {active} · niveaux disponibles · {'  '.join(options)}")
             return
@@ -485,10 +489,12 @@ def effort(a, arg, key):
     arg = arg.lower()
     validate_effort(a.s.model, arg, client)
     a.s.persistent = False
+    a.s.continuous = False
     a.s.effort = arg
     if a.s.model == a.cfg.model:
         a.cfg.effort = arg
         a.cfg.persistent = False
+        a.cfg.continuous = False
         a.configure()
     a.saved()
     a.ui.ok("Effort · " + arg)
@@ -556,6 +562,8 @@ def remote(a, arg, key):
     a.idle()
     if model_info(a.s.model)["api"] != "responses":
         raise Problem("Cette option nécessite un modèle Responses.")
+    if a.s.continuous and switch(arg, a.s.remote):
+        raise Problem("Désactive /continu avant /remote.")
     a.s.remote = switch(arg, a.s.remote)
     a.saved()
     a.ui.info(
@@ -605,7 +613,14 @@ def status(a, arg, key):
             else ("Efforts disponibles", " · ".join(efforts(s.model, a.client, local=True))),
             ("Autorisations", a.permission),
             ("Droits de l’agent", "écriture" if a.toolbox().can_write else "lecture seule"),
-            ("Raisonnement", "Persistent · 24 h" if s.persistent else s.effort),
+            (
+                "Raisonnement",
+                "Continu local · 24 h"
+                if s.continuous or s.pending.get("continu")
+                else "Persistent · 24 h"
+                if s.persistent
+                else s.effort,
+            ),
             (
                 "Service",
                 "Vercel AI Gateway"
@@ -670,7 +685,7 @@ def window(a, arg, key):
         a.idle()
         if arg not in ("soonest", "2h", "8h"):
             raise Problem("Choisis soonest, 2h ou 8h.")
-        if arg != "soonest" and (model_name(a.s.model) not in WINDOWS or a.s.fast):
+        if arg != "soonest" and (model_name(a.s.model) not in WINDOWS or a.s.fast or a.s.continuous):
             raise Problem("Mode différé indisponible sur ce modèle ou en Fast.")
         a.s.completion_window = arg
         a.saved()
@@ -1004,3 +1019,51 @@ def feedback(a, arg, key):
         if arg:
             z.writestr("commentaire.txt", a.ui.clean(arg))
     a.ui.ok(f"Archive locale · {path} · aucun envoi")
+
+
+@command(
+    "continu",
+    GROUP,
+    "Poursuivre et vérifier une tâche sur ce PC pendant 24 h au maximum",
+    "",
+    "[on | off | status | pause | renew | demande]",
+)
+def continuous(a, arg, key):
+    s = a.s
+    cont.require(s.model)
+    op = arg.lower()
+    p = s.pending
+    job = p.get("continu")
+    if op == "status":
+        a.ui.info(
+            f"{s.model} · continu " + ("actif" if s.continuous else "désactivé pour les prochains tours")
+        )
+        if job:
+            active = cont.running(a.store.home, job)
+            a.ui.info(("En cours · " if active else "En pause · ") + cont.describe(p))
+            if job.get("notice"):
+                a.ui.warn(job["notice"])
+            if not active and job.get("draft"):
+                a.ui.info("Proposition non validée · " + job["draft"][:1400])
+        elif s.turns and s.turns[-1].get("continu"):
+            last = s.turns[-1]["continu"]
+            a.ui.info(f"Dernier tour · {cont.phase_name(last)} · {last['reviews']} vérification(s)")
+        return
+    if op in ("pause", "renew"):
+        if not job:
+            raise Problem("Aucun tour continu en attente.")
+        if op == "pause":
+            if cont.running(a.store.home, job):
+                cont.signal(a.store.home, job, "pause")
+                a.ui.info("Pause demandée après l’étape en cours.")
+            else:
+                a.ui.info("Déjà en pause. /continue pour reprendre.")
+            return
+        with cont.lease(a.store.home, job):
+            cont.renew(p)
+            a.saved()
+        a.ui.ok(f"Nouvelle échéance · {p['deadline']} · /continue pour reprendre.")
+        return
+    if op in ("", "on", "off", "toggle"):
+        return a.continuous(switch(op, s.continuous))
+    return a.ask(arg, continuous=True)

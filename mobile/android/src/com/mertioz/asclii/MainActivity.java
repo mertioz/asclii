@@ -28,6 +28,8 @@ public final class MainActivity extends Activity implements Link.Listener {
     private int accent = 0xffff788b;
     private Link link;
     private boolean running, online, busy, preview;
+    private boolean nativePersistent, continuous, eligible, continuousTask;
+    private String deadline = "";
     private String selected = "", homeArt = "fleur", transport = "", pc = "";
     private int mode;
     private JSONArray commands = new JSONArray();
@@ -152,6 +154,10 @@ public final class MainActivity extends Activity implements Link.Listener {
         root.addView(body, lp(MATCH, 0, 1));
 
         progress = label("", 12, accent);
+        progress.setOnClickListener(v -> {
+            if (continuousTask)
+                continuousMenu();
+        });
         pad(progress, 20, 7);
         one(progress);
         progress.setVisibility(View.GONE);
@@ -170,7 +176,12 @@ public final class MainActivity extends Activity implements Link.Listener {
         effort.setTypeface(Typeface.MONOSPACE);
         effort.setContentDescription("Effort de raisonnement");
         pad(effort, 8, 0);
-        effort.setOnClickListener(v -> command("/effort"));
+        effort.setOnClickListener(v -> {
+            if (continuousTask)
+                continuousMenu();
+            else
+                command("/effort");
+        });
         project.addView(effort, lp(WRAP, 40, 0));
         agent = label("code", 13, DIM);
         agent.setTypeface(Typeface.MONOSPACE);
@@ -370,6 +381,11 @@ public final class MainActivity extends Activity implements Link.Listener {
         });
     }
     void state(JSONObject obj) {
+        nativePersistent = obj.optBoolean("native_persistent");
+        eligible = obj.optBoolean("continu_eligible");
+        continuous = obj.optBoolean("continu");
+        continuousTask = obj.optBoolean("continu_task");
+        deadline = obj.optString("deadline");
         String id = obj.optString("id");
         selected = id;
         getPreferences(0).edit().putString("session", id).apply();
@@ -441,7 +457,11 @@ public final class MainActivity extends Activity implements Link.Listener {
                     getPreferences(0).edit().putString("session", selected).apply();
                 }
                 progress.setVisibility(View.VISIBLE);
-                progress.setText(text);
+                if (!o.optString("deadline").isEmpty()) {
+                    continuousTask = true;
+                    deadline = o.optString("deadline");
+                }
+                progress.setText(continuousTask ? "Ⅱ   Continu · " + text : text);
                 bloom.show("saturne");
                 break;
             case "preview":
@@ -560,9 +580,55 @@ public final class MainActivity extends Activity implements Link.Listener {
             bottom();
         update();
     }
+    private void continuousMenu() {
+        if (!online)
+            return;
+        if (busy && continuousTask) {
+            choose("Continu · " + deadline,
+                new String[][] {{"État", "Appels et échéance"}, {"Pause", "Après l’étape en cours"},
+                    {"Annuler", "Arrêter cette tâche"}},
+                "", i -> {
+                    if (i >= 0 && busy && continuousTask)
+                        send("control", "id", selected, "action",
+                            new String[] {"status", "pause", "cancel"}[i]);
+                });
+            return;
+        }
+        if (busy)
+            return;
+        if (nativePersistent) {
+            command("/persistent");
+            return;
+        }
+        if (!eligible) {
+            Toast.makeText(this, "Choisis un modèle de conversation", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!continuousTask) {
+            command("/continu");
+            return;
+        }
+        choose("Continu · " + deadline,
+            new String[][] {{"État", "/continu status"}, {"Reprendre", "/continue"},
+                {"Pause", "/continu pause"}, {"Renouveler pour 24 h", "/continu renew"},
+                {"Annuler", "/cancel"}},
+            "", i -> {
+                if (i >= 0)
+                    command(new String[] {
+                        "/continu status", "/continue", "/continu pause", "/continu renew", "/cancel"}[i]);
+            });
+    }
     void settings() {
+        if (busy && continuousTask) {
+            continuousMenu();
+            return;
+        }
         String[] channels = {"Automatique", "Wi-Fi uniquement", "Relais uniquement"};
         String[][] options = {{"Fournisseur", "/provider"}, {"Clés API", "/keys"}, {"Modèle", "/models"},
+            {nativePersistent    ? "Persistent · Astra"
+                    : continuous ? "Continu · actif"
+                                 : "Continu · 24 h",
+                nativePersistent ? "/persistent" : "/continu"},
             {"Changer de dossier", "/cd"}, {"Consommation", "/usage key"}, {"Autorisations", "/permission"},
             {"État de la session", "/status"}, {"Connexion", channels[mode]}, {"Reconnexion", ""},
             {"Quitter", ""}};
@@ -592,6 +658,8 @@ public final class MainActivity extends Activity implements Link.Listener {
                 finish();
             else if (!online || busy)
                 Toast.makeText(this, "Attends la connexion au PC", Toast.LENGTH_SHORT).show();
+            else if (action.equals("/continu") || action.equals("/persistent"))
+                continuousMenu();
             else if (action.equals("/cd"))
                 changeFolder();
             else

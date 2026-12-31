@@ -271,6 +271,7 @@ class Settings:
     privacy: bool = False
     permission: str = "ask"
     persistent: bool = False
+    continuous: bool = False
     timestamps: bool = False
     thinking: bool = False
     memory: bool = True
@@ -323,6 +324,10 @@ class Settings:
             result.permission = "read"
         if result.permission not in MODES:
             raise Problem("Autorisation invalide dans les réglages ASCLII.")
+        if result.continuous:
+            from .continuous import require
+
+            require(result.model)
         if result.persistent:
             from .models import is_astra
 
@@ -357,7 +362,15 @@ class Settings:
         if not hasattr(self, "_baseline"):
             self._baseline = asdict(self)
         changed = False
-        for key in ("permission", "model", "effort", "persistent", "thinking", "recent_models"):
+        for key in (
+            "permission",
+            "model",
+            "effort",
+            "persistent",
+            "continuous",
+            "thinking",
+            "recent_models",
+        ):
             value = getattr(current, key)
             if value != getattr(self, key):
                 changed = True
@@ -373,7 +386,7 @@ class Settings:
         values = {**asdict(self), **getattr(self, "_overrides", {})}
         baseline = getattr(self, "_baseline", {})
         dirty = set(force) | {k for k, v in values.items() if v != baseline.get(k)}
-        selection = {"model", "effort", "persistent"}
+        selection = {"model", "effort", "persistent", "continuous"}
         if dirty & selection:
             dirty.update(selection)
         home.mkdir(parents=True, exist_ok=True)
@@ -406,6 +419,7 @@ class Session:
     goal_status: str = ""
     pending: dict = field(default_factory=dict)
     persistent: bool = False
+    continuous: bool = False
     fast: bool = False
     remote: bool = False
     daybreak: str = ""
@@ -468,6 +482,7 @@ class Session:
 
     def fork(self, count: int | None = None) -> Session:
         s = Session(self.cwd, self.model, self.effort, self.agent, parent=self.id)
+        s.continuous = self.continuous
         s.turns = [{**t, "changes": []} for t in self.turns[:count]]
         s.name = "Branche · " + self.name[:60]
         if self.compacted <= len(s.turns):
@@ -566,6 +581,14 @@ class Store:
         return Session(**json.loads(zlib.decompress(raw)))
 
     def save(self, s: Session):
+        if s.pending.get("continu"):
+            from .continuous import write_access
+
+            with write_access(self.home, s.pending["continu"]):
+                return self._save(s)
+        self._save(s)
+
+    def _save(self, s: Session):
         s.updated = timestamp()
         new = s.revision + 1
         packed = self.pack({**vars(s), "revision": new})

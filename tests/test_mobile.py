@@ -404,3 +404,56 @@ def test_keys_export_on_mobile(env, monkeypatch, destination):
             with pyzipper.AESZipFile(io.BytesIO(data)) as archive:
                 item = json.loads(archive.read("asclii-keys.json", pwd=password.encode()))
                 assert item["providers"]["openai"][0]["api_key"] == key
+
+
+@pytest.mark.parametrize("action", ["pause", "cancel"])
+def test_phone_control_continuous_during_call(env, monkeypatch, action):
+    from asclii.state import Settings
+
+    release = threading.Event()
+    calls = []
+
+    def mock(req):
+        calls.append(req)
+        assert release.wait(5)
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "output_text": "brouillon" if len(calls) == 1 else "CONTINU_OK\nFin",
+                "usage": {"input_tokens": 11, "output_tokens": 5},
+            },
+        )
+
+    original = OpenAI.__init__
+
+    def start(self, k="", org="", project="", **kw):
+        original(self, k, org, project, transport=httpx.MockTransport(mock))
+
+    monkeypatch.setattr(OpenAI, "__init__", start)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-local-api-credential")
+    Settings(model="gpt-6.2-sol", continuous=True).save(env.home)
+    with phone(env) as ui:
+        assert ui.hello["continu"] and ui.hello["continu_eligible"] and not ui.hello["native_persistent"]
+        ui.send("run", text="Contrôle")
+        state = receive(ui, "working")[-1]
+        assert state["deadline"].endswith("Z")
+        session = state["id"]
+        ui.send("control", id="autre", action="cancel")
+        ui.send("control", id=session, action="status")
+        assert "échéance" in receive(ui, "line")[-1]["text"]
+        ui.send("control", id=session, action=action)
+        assert "demandée" in receive(ui, "line")[-1]["text"]
+        release.set()
+        events = receive(ui)
+        saved = env.store.get(session)
+        assert len(calls) == saved.usage["requests"] == 1
+        assert saved.usage["input"] == 11
+        if action == "pause":
+            assert events[-2]["continu_task"] and saved.pending["stage"] == "result"
+            ui.send("run", text="/continue")
+            assert not receive(ui)[-2]["continu_task"]
+            saved = env.store.get(session)
+            assert saved.last == "Fin" and len(calls) == saved.usage["requests"] == 2
+        else:
+            assert not saved.pending and saved.turns[-1]["continu"]["phase"] == "cancelled"

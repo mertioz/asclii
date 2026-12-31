@@ -16,7 +16,8 @@ from pathlib import Path
 
 import httpx
 
-from .common import Problem, clip, fingerprint, load_json, redact, safe_text, timestamp
+from . import continuous as cont
+from .common import Problem, clip, fingerprint, json_string, load_json, redact, safe_text, timestamp
 from .efficiency import (
     LIGHT,
     History,
@@ -84,6 +85,10 @@ def finish_turn(s: Session, answer: str, store: Store, *, interrupted=False):
         "interrupted": interrupted,
         "isolated": bool(p.get("quick")),
     }
+    if p.get("continu"):
+        if interrupted and p["continu"]["phase"] != "cancelled":
+            p["continu"]["phase"] = "interrupted"
+        turn["continu"] = cont.summary(p["continu"])
     if p.get("routes"):
         turn["routes"] = p["routes"]
     if p.get("attachments"):
@@ -115,7 +120,7 @@ def finish_turn(s: Session, answer: str, store: Store, *, interrupted=False):
 def abandon(s: Session, store: Store, reason: str):
     if not s.pending:
         return
-    if s.pending.get("steps") or s.pending.get("changes"):
+    if s.pending.get("steps") or s.pending.get("changes") or s.pending.get("continu"):
         finish_turn(s, f"[{reason}]", store, interrupted=True)
     else:
         s.pending = {}
@@ -158,6 +163,7 @@ class Engine:
         self.ws = box.ws
         self.cfg = store.config
         self.ext = extensions
+        self.runner = None
 
     def instructions(self, s: Session, agent: str, *, question="") -> str:
         sections = [
@@ -195,6 +201,7 @@ class Engine:
         search=False,
         window=None,
         quick=False,
+        continuous=None,
     ):
         """Préparer localement les entrées, y compris pour /context, sans lancer l'API."""
         agent = agent or s.agent
@@ -210,7 +217,13 @@ class Engine:
             raise Problem("Une fenêtre différée exige un modèle éligible et /fast off.")
         opts = policy(self.cfg, s.model)
         web = (search or self.cfg.search) and not quick
-        remote = s.remote or detach or window != "soonest"
+        active = s.continuous if continuous is None else continuous
+        if active:
+            cont.require(s.model)
+            if s.persistent or s.remote or window != "soonest" or quick:
+                raise Problem("Continu s’utilise sans /quick, /remote, fenêtre différée ni Persistent.")
+        job = cont.begin() if active else None
+        remote = s.remote or (detach and not active) or window != "soonest"
         if provider_for(s.model) != self.client.provider:
             raise Problem("Modèle et fournisseur incompatibles.")
         if self.client.provider in ("deepseek", "vercel"):
@@ -239,22 +252,26 @@ class Engine:
             raise Problem(
                 "Le mode rapide est une question isolée, sans Persistent, recherche ou arrière-plan."
             )
-        small = quick or bool(
-            s.goal_status != "active"
-            and not attachments
-            and not extra
-            and not web
-            and not s.persistent
-            and not remote
-            and not s.daybreak
-            and agent in ("code", "ask")
-            and not self.box.servers
-            and LIGHT.fullmatch(text.strip())
+        small = quick or (
+            not active
+            and bool(
+                s.goal_status != "active"
+                and not attachments
+                and not extra
+                and not web
+                and not s.persistent
+                and not remote
+                and not s.daybreak
+                and agent in ("code", "ask")
+                and not self.box.servers
+                and LIGHT.fullmatch(text.strip())
+            )
         )
         # On ne remplace jamais le modèle explicitement choisi.
-        effort = s.effort
+        effort = "auto" if active else s.effort
         if (
-            not s.persistent
+            not active
+            and not s.persistent
             and effort == "auto"
             and (opts.economy or small)
             and (modern(s.model) or info.get("reasoning"))
@@ -286,6 +303,10 @@ class Engine:
             if small
             else self.instructions(s, agent, question=text)
         )
+        if job:
+            instructions += "\n\n" + cont.WORK + "\nHorloge locale · " + json_string(cont.timing(job))
+            if info.get("tools"):
+                specs = [t for t in specs if t.get("name") != "delegate"] + [cont.CLOCK, cont.WAIT]
         if chat:
             items.insert(0, {"role": "system", "content": instructions})
             instructions = ""
@@ -363,6 +384,7 @@ class Engine:
                     part["detail"] = "low"
         items.append(request)
         return {
+            **({"continu": job} if job else {}),
             "instructions": instructions,
             "items": items,
             "tools": specs,
@@ -391,6 +413,7 @@ class Engine:
         search=False,
         window=None,
         quick=False,
+        continuous=None,
     ):
         self.client.require_key()
         if s.pending:
@@ -404,7 +427,12 @@ class Engine:
         guard(s, s.model, fast=s.fast)
         agent = agent or s.agent
         normalize(s.model)
-        self.client = KeyRoute(self.primary, self.ui).prepare(s.model, "auto" if s.persistent else s.effort)
+        active = s.continuous if continuous is None else continuous
+        if active:
+            cont.require(s.model)
+        self.client = KeyRoute(self.primary, self.ui).prepare(
+            s.model, "auto" if active or s.persistent else s.effort
+        )
         self.box.secret = self.client.key
         spec = self.prepare(
             s,
@@ -416,6 +444,7 @@ class Engine:
             search=search,
             window=window,
             quick=quick,
+            continuous=active,
         )
         if spec["history_condensed"] > s.compacted:
             self.ui.info(
@@ -441,10 +470,15 @@ class Engine:
             "count": 0,
             "started": timestamp(),
             "executed": {},
-            "deadline": "",
+            "deadline": cont.utc(spec["continu"]["until"]) if active else "",
             "rid": "",
             "interim": [],
         }
+        if active:
+            self.store.save(s)
+            self.ui.info(
+                f"Continu · {s.short} · échéance {s.pending['deadline']} · vérifications facturables."
+            )
         return self.run(s, detach=detach)
 
     def _submit(self, p):
@@ -459,9 +493,29 @@ class Engine:
             previous=p.get("previous", ""),
             client=self.client,
         )
-        return self.client.response(body, self.ui.delta)
+        # Une hypothèse intermédiaire ne doit pas être publiée comme résultat final.
+        return self.client.response(body, (lambda _: None) if p.get("continu") else self.ui.delta)
 
     def run(self, s: Session, *, detach=False):
+        job = s.pending.get("continu")
+        if job:
+            cont.require(s.pending["model"])
+            if self.runner:
+                return self.runner(s, detach)
+            with cont.lease(self.store.home, job), self.store.connection():
+                if self.store.get(s.id).revision != s.revision:
+                    raise Problem("Le tour a changé dans un autre terminal. Recharge-le avec /resume.")
+                try:
+                    return self._run(s, detach=False)
+                except cont.Cancelled as exc:
+                    job["phase"] = "cancelled"
+                    abandon(s, self.store, str(exc))
+                    raise
+                except Problem as exc:
+                    if s.pending:
+                        job["notice"] = clip(redact(str(exc), self.client.key), 500)
+                        self.store.save(s)
+                    raise
         with self.store.connection():
             return self._run(s, detach=detach)
 
@@ -469,6 +523,8 @@ class Engine:
         p = s.pending
         if not p:
             raise Problem("Aucune tâche à reprendre.")
+        if p.get("continu"):
+            self.ui.emit("continu_started", session=s.id)
         route = KeyRoute(self.primary, self.ui)
         self.client = route.resume(account_signature, p["account"])
         if p.pop("exhausted", False) and p["stage"] == "send" and not p.get("previous"):
@@ -488,6 +544,18 @@ class Engine:
         try:
             while s.pending:
                 if p["stage"] == "send":
+                    if p.get("continu"):
+                        cont.checkpoint(self.store.home, p["continu"])
+                        p["continu"].pop("notice", None)
+                        p["continu"].pop("truncated", None)
+                        if p["continu"].pop("remind", False):
+                            p["items"].append(
+                                {
+                                    "role": "user",
+                                    "content": "Échéance renouvelée par l’utilisateur · "
+                                    + json_string(cont.timing(p["continu"])),
+                                }
+                            )
                     guard(s, p["model"], fast=p["options"].get("fast", False))
                     if p["count"] - first_step >= self.cfg.max_steps:
                         raise Problem(
@@ -502,7 +570,8 @@ class Engine:
                         validate_effort(p["model"], effort, self.client)
                     p["stage"] = "submitting"
                     self.store.save(s)
-                    self.ui.busy(f"{p['model']}  ·  étape {p['count'] + 1}", phase="think")
+                    label = "vérification" if p.get("continu", {}).get("phase") == "review" else "étape"
+                    self.ui.busy(f"{p['model']}  ·  {label} {p['count'] + 1}", phase="think")
                     try:
                         result = self._submit(p)
                     except APIError as err:
@@ -540,7 +609,7 @@ class Engine:
                             continue
                         if err.status in (400, 401, 402, 403, 404, 409, 413, 422, 429):
                             p["stage"] = "send"
-                            if not p["count"]:
+                            if not p["count"] and not p.get("continu"):
                                 s.pending = {}
                             self.store.save(s)
                         raise
@@ -583,8 +652,10 @@ class Engine:
                 raise Problem(
                     "Suivi détaché. La tâche distante reste active. /continue ou /cancel."
                 ) from None
-            if p.get("stage") == "submitting" and not (
-                p["options"]["persistent"] or p["options"]["remote"]
+            if (
+                p.get("stage") == "submitting"
+                and not p.get("continu")
+                and not (p["options"]["persistent"] or p["options"]["remote"])
             ):
                 abandon(s, self.store, "Requête interrompue")
                 raise Problem("Requête interrompue.") from None
@@ -593,10 +664,7 @@ class Engine:
             self.ui.stop_busy()
         return ""
 
-    def _process_result(self, s: Session):
-        p = s.pending
-        result = p["response"]
-        status = result.get("status", "")
+    def _account_result(self, s, p, result):
         if self.client.provider == "vercel":
             route = routing(result, p["model"], self.client.key)
             p.setdefault("routes", []).append(route)
@@ -625,9 +693,27 @@ class Engine:
             or p["options"].get("window", "soonest"),
             tools=result.get("tool_usage"),
         )
+
+    def _process_result(self, s: Session):
+        p = s.pending
+        result = p["response"]
+        status = result.get("status", "")
+        job = p.get("continu")
+        if not job or job.get("accounted") != p["count"]:
+            self._account_result(s, p, result)
+            if job:
+                job["accounted"] = p["count"]
+        if job:
+            cont.checkpoint(self.store.home, job, deadline=False)
         answer = redact(safe_text(output_text(result)), self.client.key)
         if status != "completed":
             reason = (result.get("incomplete_details") or {}).get("reason") or status or "inconnu"
+            if job and reason in ("length", "max_output_tokens", "max_tokens"):
+                cont.truncated(p, answer)
+                raise Problem(
+                    "Sortie tronquée. /continue pour reprendre ou asclii --resume "
+                    f"{s.short} --max-output-tokens 0 /continue pour retirer le plafond local."
+                )
             error = self.client._error(
                 result.get("error") or {"message": "Réponse interrompue · " + reason, "code": reason}
             )
@@ -638,7 +724,7 @@ class Engine:
                 abandon(s, self.store, str(error))
             raise error
         for item in result.get("output", []):
-            if item.get("type") == "reasoning_deadline":
+            if item.get("type") == "reasoning_deadline" and not p.get("continu"):
                 p["deadline"] = item["deadline"]
                 self.ui.info("Persistent · échéance " + p["deadline"])
             elif (
@@ -668,10 +754,23 @@ class Engine:
             if not answer:
                 abandon(s, self.store, "Réponse sans texte")
                 raise Problem("Le modèle n’a renvoyé ni texte ni appel d’outil exploitable.")
+            if p.get("continu"):
+                answer = cont.review(p, answer, self.ui)
+                if answer is None:
+                    fold_plain_batches(p)
+                    pause = p["continu"].pop("pause", "")
+                    self.store.save(s)
+                    if pause:
+                        raise Problem(pause)
+                    return None
+                if p["continu"]["phase"] == "blocked":
+                    self.ui.warn("Continu · obstacle signalé par le modèle.")
             finish_turn(s, answer, self.store)
             self.ui.responding()
             self.ui.answer(answer)
             return answer
+        if p.get("continu"):
+            p["continu"].update(phase="work", recent=[])
         if answer:
             p["interim"].append(answer)
             self.ui.interim(answer)
@@ -702,6 +801,8 @@ class Engine:
     def _tools(self, s: Session):
         p = s.pending
         while p["index"] < len(p["calls"]):
+            if p.get("continu"):
+                cont.checkpoint(self.store.home, p["continu"])
             call = p["calls"][p["index"]]
             call_id = call["call_id"]
             name = call["name"]
@@ -712,6 +813,16 @@ class Engine:
                     raise Problem("Identifiant d’outil réutilisé avec des arguments différents.")
                 result = saved["result"]
                 record_round(p, call, result)
+            elif (
+                p.get("continu")
+                and name in ("clock", "wait")
+                and any(t.get("name") == name for t in p["tools"])
+            ):
+                try:
+                    result = cont.clock_tool(self.store, s, call)
+                except (ValueError, TypeError):
+                    result = "Arguments d’horloge invalides."
+                p["steps"].append("Horloge locale · " + name)
             elif p.get("inflight") == call_id:
                 result = self._reconcile(p, call)
             else:
