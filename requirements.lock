@@ -1,4 +1,4 @@
-# Environnement de production vérifié sous Windows x64 / Python 3.12.
+# Dépendances de production Windows x64 / Python 3.12.
 anyio==4.16.0
 certifi==2026.11.20
 cffi==2.1.1
@@ -13,6 +13,8 @@ packaging==26.4
 pathspec==1.1.1
 prompt_toolkit==3.0.53
 pycparser==3.12
+pycryptodomex==3.24.2
+pyzipper==0.4.0
 Pygments==2.21.0
 rich==15.0.0
 setuptools==84.2.1

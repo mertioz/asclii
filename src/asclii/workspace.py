@@ -53,6 +53,7 @@ PRIVATE_NAMES = {
     ".pypirc",
     "credentials",
     "credentials.json",
+    "asclii-keys.json",
     "secrets.json",
     "id_rsa",
     "id_ecdsa",
@@ -77,6 +78,7 @@ def sensitive(part: str) -> bool:
         in SKIP.intersection(
             {".git", ".asclii", ".codex", ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config"}
         )
+        or (name.startswith("asclii-keys-") and name.endswith(".zip"))
         or name.startswith(".env.")
         and name not in (".env.example", ".env.sample", ".env.template")
         or Path(name).suffix in PRIVATE_SUFFIXES

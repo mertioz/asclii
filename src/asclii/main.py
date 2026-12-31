@@ -18,6 +18,8 @@ HELP = """Démarrage
   asclii veille                         voir la floraison en plein écran
   asclii themes                         prévisualiser et composer une palette
   asclii login                          enregistrer la clé en saisie masquée
+  asclii keys list                      afficher les priorités de tous les fournisseurs
+  asclii keys export                    exporter les clés dans un ZIP chiffré
   asclii keys vercel add                ajouter une clé de secours en saisie masquée
   asclii login vercel                   connecter DeepSeek via Vercel AI Gateway
   asclii -p vercel models               lister les modèles DeepSeek via Vercel

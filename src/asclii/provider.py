@@ -54,6 +54,13 @@ def stream_events(lines: Iterable[str]):
         yield json.loads("\n".join(data))
 
 
+def usage_id(provider: str, key: str) -> str:
+    if not key:
+        return ""
+    digest = fingerprint(("asclii-usage\0" + provider + "\0" + key).encode())
+    return provider + "-" + digest[:16]
+
+
 class ResponsesClient:
     provider = "openai"
     name = "OpenAI"
@@ -90,10 +97,7 @@ class ResponsesClient:
 
     @property
     def usage_id(self):
-        if not self.key:
-            return ""
-        digest = fingerprint(("asclii-usage\0" + self.provider + "\0" + self.key).encode())
-        return self.provider + "-" + digest[:16]
+        return usage_id(self.provider, self.key)
 
     @property
     def headers(self) -> dict:

@@ -372,3 +372,35 @@ def test_full_mobile_explicit_then_persistent(env):
         ui.send("run", text="/permission auto")
         assert receive(ui)[-2]["permission"] == "auto"
     assert Settings.load(env.home).permission == "auto"
+
+
+@pytest.mark.parametrize("destination", ["0", "1"])
+def test_keys_export_on_mobile(env, monkeypatch, destination):
+    import base64
+    import io
+
+    import pyzipper
+
+    password = "unique fictional password with spaces"
+    key = "fake-mobile-export-credential"
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+    with phone(env) as ui:
+        ui.send("run", text="/keys export")
+        for _ in range(2):
+            question = receive(ui, "prompt")[-1]
+            assert question["mode"] == "secret" and "mot de passe" in question["title"].lower()
+            ui.send("reply", nonce=question["nonce"], value=password)
+        events = receive(ui, "prompt")
+        picker = events[-1]
+        assert picker["mode"] == "pick" and picker["selected"] == "pc"
+        ui.send("reply", nonce=picker["nonce"], value=destination)
+        events += receive(ui)
+        assert password not in str(events) and key not in str(events)
+        copies = [e for e in events if e["type"] == "key_archive"]
+        assert len(copies) == int(destination)
+        if copies:
+            data = base64.b64decode(copies[0]["payload"])
+            assert data == (env.home / "exports" / copies[0]["name"]).read_bytes()
+            with pyzipper.AESZipFile(io.BytesIO(data)) as archive:
+                item = json.loads(archive.read("asclii-keys.json", pwd=password.encode()))
+                assert item["providers"]["openai"][0]["api_key"] == key

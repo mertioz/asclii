@@ -5,11 +5,16 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.*;
+import android.provider.MediaStore;
 import android.text.*;
+import android.util.Base64;
 import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.function.Consumer;
@@ -475,6 +480,9 @@ public final class MainActivity extends Activity implements Link.Listener {
                 }
                 line("table", table.toString().trim());
                 break;
+            case "key_archive":
+                saveArchive(o.optString("name"), o.optString("payload"));
+                break;
             case "prompt":
                 reply(o);
                 break;
@@ -617,6 +625,48 @@ public final class MainActivity extends Activity implements Link.Listener {
             }
         });
     }
+    // Seule l'archive déjà chiffrée traverse la liaison. Android ne décompresse rien.
+    private void saveArchive(String name, String payload) {
+        new Thread(() -> {
+            Uri uri = null;
+            ContentResolver resolver = getContentResolver();
+            try {
+                byte[] zip = Base64.decode(payload, Base64.NO_WRAP);
+                if (zip.length < 30 || zip[0] != 'P' || zip[1] != 'K' || (zip[6] & 1) == 0
+                    || !name.toLowerCase(Locale.ROOT).endsWith(".zip") || name.contains("/")
+                    || name.contains("\\")) {
+                    throw new IOException("Format incorrect");
+                }
+                ContentValues meta = new ContentValues();
+                meta.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                meta.put(MediaStore.Downloads.MIME_TYPE, "application/zip");
+                meta.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/ASCLII");
+                meta.put(MediaStore.Downloads.IS_PENDING, 1);
+                uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, meta);
+                if (uri == null)
+                    throw new IOException();
+                try (OutputStream output = resolver.openOutputStream(uri, "w")) {
+                    if (output == null)
+                        throw new IOException();
+                    output.write(zip);
+                }
+                meta.clear();
+                meta.put(MediaStore.Downloads.IS_PENDING, 0);
+                if (resolver.update(uri, meta, null, null) != 1)
+                    throw new IOException();
+                main.post(() -> line("ok", "Archive enregistrée dans Téléchargements/ASCLII."));
+            } catch (IOException | RuntimeException error) {
+                if (uri != null) {
+                    try {
+                        resolver.delete(uri, null, null);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                main.post(() -> line("error", "Échec de la copie Android. L’archive reste sur le PC."));
+            }
+        }, "ASCLII-export").start();
+    }
+
     void reply(JSONObject o) {
         String nonce = o.optString("nonce"), kind = o.optString("mode"), title = o.optString("title");
         Consumer<String> result = value -> send("reply", "nonce", nonce, "value", value);
@@ -648,21 +698,24 @@ public final class MainActivity extends Activity implements Link.Listener {
     }
 
     void prompt(String title, String initial, boolean secret, Consumer<String> result) {
-        EditText edit = field(secret ? "Clé API" : "Saisir une valeur");
+        boolean password = secret && title.toLowerCase(Locale.ROOT).contains("mot de passe");
+        EditText edit = field(password ? "Mot de passe" : secret ? "Clé API" : "Saisir une valeur");
         edit.setSingleLine(true);
         edit.setText(initial);
         if (secret)
             edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         edit.setSelection(edit.length());
         pad(edit, 22, 18);
-        AlertDialog dlg =
-            new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(edit)
-                .setPositiveButton("Valider", (d, i) -> result.accept(edit.getText().toString().trim()))
-                .setNegativeButton("Annuler", (d, i) -> result.accept(""))
-                .setOnCancelListener(d -> result.accept(""))
-                .create();
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                              .setTitle(title)
+                              .setView(edit)
+                              .setPositiveButton("Valider",
+                                  (d, i)
+                                      -> result.accept(secret ? edit.getText().toString()
+                                                              : edit.getText().toString().trim()))
+                              .setNegativeButton("Annuler", (d, i) -> result.accept(""))
+                              .setOnCancelListener(d -> result.accept(""))
+                              .create();
         sheet = dlg;
         if (secret)
             dlg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

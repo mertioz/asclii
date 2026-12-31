@@ -204,17 +204,25 @@ class Vault:
             self._stored = values
             self._stamp = self.stamp()
 
+    def register_session(self, ordered):
+        """Les identifiants fournis par un appelant restent limités à son processus."""
+        existing = set(self.keys())
+        self._temporary.extend(k for k in ordered if k not in existing)
+        self.override = None
+        self._order = list(dict.fromkeys(ordered))
+
     def save(self, key, temporary=False):
         if not key or not key.isascii() or any(not 33 <= ord(c) <= 126 for c in key):
             raise Problem("Clé invalide.")
+        # Une reconnexion donne la priorité à cette clé sans perdre les anciennes.
+        previous = self.keys()
         if temporary:
-            self._temporary = [key]
-        else:
-            stored = self.stored()
-            self._write([key, *(stored if key in stored else stored[1:])])
-            self._temporary = []
+            self.register_session([key, *previous])
+            return
+        self._write([key, *self.stored()])
+        self._temporary = [item for item in self._temporary if item != key]
         self.override = None
-        self._order = [key]
+        self._order = list(dict.fromkeys([key, *previous]))
 
     def edit(self, ordered, *, temporary=False):
         """Conserver l’ordre sans écrire une clé d’environnement ou de session sur disque."""

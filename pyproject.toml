@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asclii"
-version = "1.6.0"
+version = "1.7.0"
 description = "Agents OpenAI et DeepSeek dans le terminal, avec outils de développement et sessions persistantes"
 requires-python = ">=3.12"
 readme = "README.md"
@@ -16,6 +16,7 @@ dependencies = [
   "rich>=14,<16",
   "prompt-toolkit>=3.0.51,<4",
   "pathspec>=0.12,<2",
+  "pyzipper>=0.4.0,<0.5",
   "sounddevice>=0.5.1,<0.6",
   "websockets>=15,<18"
 ]

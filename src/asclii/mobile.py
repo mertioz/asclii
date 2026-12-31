@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import queue
 import secrets
@@ -102,9 +103,24 @@ class MobileUI(UI):
         return self.prompt("confirm", text) == "yes"
 
     def ask(self, label, *, secret=False, default=""):
-        return self.prompt(
-            "secret" if secret else "input", label, initial="" if secret else default
-        ).strip()
+        value = self.prompt("secret" if secret else "input", label, initial="" if secret else default)
+        return value if secret else value.strip()
+
+    def offer_archive(self, path, archive):
+        # Laisser de la place à l’encodage base64 dans une trame de 4 Mo.
+        if len(archive) > 2_900_000:
+            self.warn("Archive trop grande pour le transfert mobile. Elle reste sur le PC.")
+            return
+        destination = self.pick(
+            "Archive chiffrée enregistrée sur le PC",
+            [
+                ("pc", "Conserver uniquement sur le PC"),
+                ("android", "Enregistrer aussi dans Téléchargements sur ce téléphone"),
+            ],
+            selected="pc",
+        )
+        if destination == "android":
+            self.link.send("key_archive", name=path.name, payload=base64.b64encode(archive).decode("ascii"))
 
     def pick(self, title, rows, *, selected="", search=""):
         rows = list(rows)

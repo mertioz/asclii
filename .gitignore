@@ -54,3 +54,7 @@ Thumbs.db
 **/pair.json
 **/signing.password
 **/relay.host
+
+# Export de clés et contenu déverrouillé
+asclii-keys*.zip
+asclii-keys.json

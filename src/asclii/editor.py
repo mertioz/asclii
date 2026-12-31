@@ -164,7 +164,7 @@ class Suggestions(Completer):
                 ),
                 "connect": [*PROVIDERS, "session", "status"],
                 "provider": list(PROVIDERS),
-                "keys": ["list", "add", "add session", "test", "move", "remove", *PROVIDERS],
+                "keys": ["list", "add", "add session", "test", "move", "remove", "export", *PROVIDERS],
                 "update": ["status", "check", "now", "on", "off"],
                 "logout": list(PROVIDERS),
                 "agent": list(app.ext.agents),

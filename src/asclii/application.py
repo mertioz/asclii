@@ -41,6 +41,17 @@ class App:
         self.clients = {client.provider: client} if client is not None else {}
         self.transport = client.transport if client is not None else None
         self.key_stamps = {}
+        if client is not None and client.key:
+            # Un client déjà configuré doit figurer dans la même liste que /connect.
+            vault = store.vaults[client.provider]
+            explicit = [item.key for item in client.chain if item.key]
+            existing = vault.keys()
+            ordered = list(dict.fromkeys([*explicit, *existing]))
+            if ordered != existing:
+                vault.register_session(ordered)
+            if ordered != explicit:
+                client.configure_keys(ordered, self.cfg)
+            self.key_stamps[client.provider] = vault.stamp()
         self.permission_override = permission is not None
         self.permission = permission or self.cfg.permission
         self.servers = {}

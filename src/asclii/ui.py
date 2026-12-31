@@ -457,10 +457,15 @@ class UI:
         if not self.interactive:
             raise Problem("Cette action requiert un terminal interactif.")
         if self.screen:
-            return (self.screen.prompt("ask", label, default, secret) or "").strip()
-        from prompt_toolkit import prompt
+            value = self.screen.prompt("ask", label, default, secret) or ""
+        else:
+            from prompt_toolkit import prompt
 
-        return prompt("  " + label + "  ", is_password=secret, default=default).strip()
+            value = prompt("  " + label + "  ", is_password=secret, default=default)
+        return value if secret else value.strip()
+
+    def offer_archive(self, path, archive):
+        """Le fichier local est déjà disponible sur l’ordinateur."""
 
     def pick(self, title, rows, *, selected="", search=""):
         if not self.interactive:

@@ -26,7 +26,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/eco [on \| off \| status]` | Réduire le contexte et l’effort automatique sans changer de modèle | — |
 | `/effort [niveau]` | Régler l’effort du modèle | `/variant` |
 | `/fast [on \| off]` | Activer le niveau de service Fast facturé par OpenAI | — |
-| `/keys [openai \| deepseek \| vercel] [list \| add [session] \| move N M \| remove N \| test]` | Gérer les clés API par ordre de priorité | — |
+| `/keys [openai \| deepseek \| vercel] [list \| add [session] \| move N M \| remove N \| test \| export [fichier.zip]]` | Lister, ordonner et exporter les clés API par fournisseur | — |
 | `/logout [openai \| deepseek \| vercel]` | Oublier la clé du fournisseur choisi | — |
 | `/model [identifiant [effort] \| list \| all \| info \| refresh \| search texte]` | Choisir un modèle ou parcourir le catalogue de la clé | `/models` |
 | `/persistent [on \| off \| status]` | Activer le raisonnement Persistent natif d’Astra | — |

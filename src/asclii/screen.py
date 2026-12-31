@@ -354,7 +354,8 @@ class Screen:
         if self.mode == "confirm":
             return [(p.accent2 + " bold", "  ? "), (p.fg, " Autoriser ?  "), (p.muted, "[o/N]  ")]
         if self.req_secret:
-            return [(p.accent2, "  • "), (p.fg, " Clé API  ")]
+            label = "Mot de passe" if "mot de passe" in self.req.title.lower() else "Clé API"
+            return [(p.accent2, "  • "), (p.fg, f" {label}  ")]
         return [(p.accent2 + " bold", "  ❯ ")]
 
     def _hint(self):

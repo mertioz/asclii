@@ -210,13 +210,17 @@ Chaque fournisseur dispose de sa propre liste ordonnée. Depuis le PC ou le tél
 | --- | --- |
 | `/keys vercel add` | Valider une nouvelle clé via le catalogue et l’ajouter en dernière position. Coller la clé dans le champ masqué uniquement. |
 | `/keys add session` | Ajouter une clé temporaire pour le processus courant. |
-| `/keys list` | Voir les positions, les identifiants locaux et le mode de stockage. |
+| `/keys list` | Voir toutes les hiérarchies, y compris les clés principales, et leur mode de stockage. |
+| `/keys export` | Exporter toutes les clés et leur ordre dans un fichier JSON protégé par une archive ZIP AES-256. |
+| `/keys vercel export` | Exporter uniquement les clés Vercel. |
 | `/keys move 3 1` | Donner la priorité à la troisième clé. |
 | `/keys test` | Tester l’accès au catalogue de chaque clé sans génération. Une lecture réussie ne garantit pas de quota disponible. |
 | `/keys remove 2` | Retirer la deuxième clé, avec confirmation sauf en mode full. |
 | `/usage keys` | Comparer les compteurs locaux. `/status` indique la dernière clé utilisée dans la conversation. |
 
-`/connect` configure la clé principale. Pour conserver la liste existante, ajoute les suivantes avec `/keys add`. Les clés enregistrées sont conservées ensemble dans le trousseau Linux ou dans le coffre Windows DPAPI. Sans coffre disponible, utilise une clé temporaire. Une variable d’environnement reste prioritaire au redémarrage. Les changements de position des clés d’environnement et de session sont temporaires. `/logout` retire les clés enregistrées de ce fournisseur, avec confirmation si plusieurs clés sont présentes, sauf en mode full.
+`/connect` donne la priorité à la clé choisie en conservant les précédentes. `/keys add` ajoute une clé en fin de liste. Les clés enregistrées sont conservées ensemble dans le trousseau Linux ou dans le coffre Windows DPAPI. Sans coffre disponible, utilise une clé temporaire. Une variable d’environnement reste prioritaire au redémarrage. Les changements de position des clés d’environnement et de session sont temporaires. `/logout` retire les clés enregistrées de ce fournisseur, avec confirmation si plusieurs clés sont présentes, sauf en mode full.
+
+L’export inclut les clés complètes du coffre, de l’environnement et de la session en cours. Saisis deux fois un mot de passe unique d’au moins 16 caractères. L’archive est enregistrée dans le dossier `exports` des données ASCLII. Tu peux aussi la copier sur Android. Après déverrouillage, `asclii-keys.json` contient les valeurs en clair dans `providers.<fournisseur>[].api_key`, par ordre de priorité. Voir le [format et l’exemple d’import sans ASCLII](docs/export-cles.md).
 
 Chaque nouveau tour commence avec la première clé. Un refus HTTP explicite d’authentification, de solde ou de quota peut déclencher une bascule, dans l’ordre et une seule fois par clé. Le CLI renvoie les mêmes entrées au même modèle, avec le même effort, les mêmes outils et leurs résultats. Il garde la clé de secours pendant le reste du tour. Les appels refusés ne s’ajoutent pas aux compteurs de tokens. Si la liste est épuisée, ajoute une clé puis utilise `/continue`.
 

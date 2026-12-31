@@ -9,6 +9,7 @@ import zipfile
 
 from .. import __version__
 from ..common import Problem, identifier, short_path, switch, timestamp
+from ..key_export import export_keys, list_keys
 from ..keyroute import KeyRoute
 from ..meter import PRICE_DATE, WINDOWS, dollars, limits, merged, model_name, precise_dollars
 from ..models import (
@@ -84,6 +85,7 @@ def connect(a, arg, key, *, append=False):
             a.ui.info("Crée ta clé sur " + address)
             a.ui.info(detail)
             token = a.ui.ask("Clé API", secret=True)
+    token = token.strip()
     if not token:
         return
     if len(token) < 12 or any(c.isspace() for c in token):
@@ -91,14 +93,6 @@ def connect(a, arg, key, *, append=False):
     if token.startswith("vck_") and target != "vercel":
         raise Problem("Utilise /connect vercel pour une clé AI Gateway.")
     before = vault.keys() if append else []
-    if (
-        not append
-        and not temporary
-        and len(vault.stored()) > 1
-        and token not in vault.stored()
-        and not a.approve("Remplacer la première clé enregistrée ? /keys add permet de la conserver.")
-    ):
-        return
     if append and token in before:
         raise Problem("Cette clé est déjà dans la liste.")
     trial = make_client(target, token, a.cfg, transport=a.client.transport)
@@ -153,48 +147,58 @@ def connect(a, arg, key, *, append=False):
 @command(
     "keys",
     GROUP,
-    "Gérer les clés API par ordre de priorité",
+    "Lister, ordonner et exporter les clés API par fournisseur",
     "",
-    "[openai | deepseek | vercel] [list | add [session] | move N M | remove N | test]",
+    "[openai | deepseek | vercel] [list | add [session] | move N M | remove N | test | export [fichier.zip]]",
 )
 def keys(a, arg, key):
-    parts = arg.lower().split()
-    target = parts.pop(0) if parts and parts[0] in PROVIDERS else a.client.provider
-    vault = a.store.vaults[target]
-    values = vault.keys()
+    # Le chemin d’export peut contenir des espaces et des majuscules.
+    fields = arg.split(maxsplit=1)
+    provider = fields[0].lower() if fields and fields[0].lower() in PROVIDERS else None
+    if provider:
+        arg = fields[1] if len(fields) > 1 else ""
+    target = provider or a.client.provider
     label = PROVIDERS[target]
-    client = a.client_for(target)
-    if not parts and a.ui.interactive:
+    if not arg and a.ui.interactive:
+        scope = label if provider else "tous les fournisseurs"
         actions = [
-            ("list", "Voir les priorités"),
+            ("list", f"Voir les priorités · {scope}"),
+            ("export", f"Exporter en ZIP chiffré · {scope}"),
             ("add", "Ajouter une clé"),
             ("add session", "Ajouter pour cette session"),
         ]
+        values = a.store.vaults[target].keys()
         if values:
             actions += [("test", "Vérifier les catalogues sans génération"), ("remove", "Retirer une clé")]
         if len(values) > 1:
             actions.append(("move", "Modifier l’ordre"))
-        choice = a.ui.pick(f"Clés · {label}", actions)
-        if not choice:
+        arg = a.ui.pick(f"Clés · {label}", actions)
+        if not arg:
             return
-        parts = choice.split()
+    action = arg.split(maxsplit=1)
+    if action and action[0].lower() == "export":
+        return export_keys(a, provider, action[1] if len(action) > 1 else "")
+    parts = arg.lower().split()
+    if not parts or parts == ["list"]:
+        return list_keys(a, provider)
+    vault = a.store.vaults[target]
+    values = vault.keys()
+    client = a.client_for(target)
     if parts in (["add"], ["add", "session"]):
         return connect(a, " ".join([target, *parts[1:]]), "connect", append=True)
-    if not parts or parts in (["list"], ["test"]):
+    if parts == ["test"]:
         if not values:
             a.ui.info(f"Aucune clé {label}. Utilise /keys {target} add.")
             return
         rows = []
         for i, c in enumerate(client.chain, 1):
-            status = "—"
-            if parts == ["test"]:
-                try:
-                    ids, _ = catalog(c, a.store.home, verify=True)
-                    status = f"{len(ids)} modèles"
-                    if c.provider == "vercel":
-                        status += " · " + c.access().label
-                except Problem as ex:
-                    status = f"Échec {getattr(ex, 'status', 0) or 'réseau ou catalogue'}"
+            try:
+                ids, _ = catalog(c, a.store.home, verify=True)
+                status = f"{len(ids)} modèles"
+                if c.provider == "vercel":
+                    status += " · " + c.access().label
+            except Problem as ex:
+                status = f"Échec {getattr(ex, 'status', 0) or 'réseau ou catalogue'}"
             origin = vault.location(c.key)
             rows.append((i, c.usage_id, origin, status))
         a.ui.table((label + " · priorité", "Identifiant local", "Source", "Test"), rows, kind="keys")
@@ -289,15 +293,16 @@ def profile(a, arg, key):
     if target not in PROVIDERS:
         raise Problem("Fournisseur inconnu. Choisis openai, deepseek ou vercel.")
     rows = [("Fournisseur", PROVIDERS[target]), ("Clé", a.store.vaults[target].source())]
+    client = a.client_for(target)
+    rows.append(("Priorité 1", client.usage_id or "—"))
+    rows.append(("Clés configurées", len(client.chain) if client.key else 0))
     if target == "openai":
         rows += [
             ("Organisation", a.cfg.organization or "Celle de la clé"),
             ("Projet", a.cfg.project or "Celui de la clé"),
         ]
-    if target == "vercel":
-        client = a.client_for(target)
-        if client.key:
-            rows.append(("Portée", client.access().label))
+    if target == "vercel" and client.key:
+        rows.append(("Portée", client.access().label))
     rows.append(("Modèle", a.s.model if target == a.client.provider else preferred_model(target, a.cfg)))
     a.ui.table(("Paramètre", "Valeur"), rows)
 
