@@ -134,3 +134,40 @@ def report(a, arg, key):
     )
     if len(events) > 60:
         a.ui.info("60 dernières actions · /harness export journal.json pour tout le tour.")
+
+
+@command(
+    "terminal",
+    "Agents",
+    "Lancer des sous-agents ASCLII dans des terminaux séparés",
+    "",
+    "[profil demande | liste JSON | -]",
+)
+def terminal(a, arg, key):
+    import sys
+
+    from ..terminal_agents import batch, parse_tasks
+
+    if not arg:
+        a.ui.info("/terminal review Vérifie les tests")
+        a.ui.info('asclii --json terminal -  ·  entrée JSON  [{"agent":"code","task":"Ajoute un test"}]')
+        return
+    a.idle()
+    if arg == "-":
+        if sys.stdin.isatty():
+            raise Problem("L’option - lit un texte ou une liste JSON depuis un tube.")
+        arg = sys.stdin.read()
+    tasks = parse_tasks(a, arg)
+    results = batch(a, tasks)
+    if a.ui.json:
+        a.ui.emit("terminal_results", session=a.s.id, results=results)
+    else:
+        for item in results:
+            a.ui.heading(item["name"] + " · " + item["session"][:8])
+            if "error" in item:
+                a.ui.error(item["error"])
+            else:
+                a.ui.answer(item["answer"])
+    if not any("answer" in item for item in results):
+        raise Problem("Aucun sous-agent n’a terminé. Consulte /subagents.")
+    return json.dumps(results, ensure_ascii=False)

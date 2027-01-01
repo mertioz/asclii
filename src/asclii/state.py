@@ -479,11 +479,12 @@ class Session:
         if key_id:
             self.last_key_id = key_id
             add_usage(self.usage_by_key.setdefault(key_id, {}), delta)
-        self.last_usage = delta
+        # Ce libellé reste dans le relevé individuel, jamais dans les totaux additionnés.
+        self.last_usage = {**delta, "context_model": self.pending.get("model", model or self.model)}
         add_usage(self.usage, delta)
 
     def note_child(self, child: Session):
-        self.child_usage[child.id] = dict(child.usage)
+        self.child_usage[child.id] = child.usage_total()
 
     def usage_total(self):
         from .meter import merged

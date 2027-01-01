@@ -68,7 +68,7 @@ def frame(a, arg):
 @command("test", GROUP, "Confier la validation à l’agent de tests", "", "[objectif]")
 @command("explore", GROUP, "Explorer les fichiers et les dépendances en lecture seule", "", "[question]")
 @command("docs", GROUP, "Activer la rédaction de documentation", "", "[objectif]")
-@command("orchestrator", GROUP, "Coordonner le travail et proposer des délégations", "", "[objectif]")
+@command("orchestrator", GROUP, "Développer et répartir le travail entre des sous-agents", "", "[objectif]")
 @command(
     "redteaming",
     GROUP,
@@ -107,7 +107,7 @@ def spawn(a, arg, key):
 @command(
     "parallel",
     GROUP,
-    "Lancer jusqu’à cinq analyses indépendantes en parallèle",
+    "Lancer des analyses indépendantes en parallèle",
     "",
     "agent1,agent2 tâche",
 )

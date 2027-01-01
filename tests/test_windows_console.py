@@ -142,7 +142,7 @@ def test_deepseek_connect_pick_and_restart(tmp_path):
         term.wait_screen(lambda s: "deepseek-v4-pro" in s and "Décris ta tâche" in s)
         term.send("Test de la connexion\r")
         term.expect("Réponse simulée avec Pro")
-        term.wait_screen(lambda s: "15 tok" in s and "Décris ta tâche" in s)
+        term.wait_screen(lambda s: "▏░" in s and "Décris ta tâche" in s)
         assert "test-deepseek-key" not in term.raw
         term.done()
     finally:
@@ -226,7 +226,7 @@ def test_live_objects_continue_during_stream_gaps(tmp_path):
         time.sleep(0.44)
         assert frame3 != _geometry(terminal)
         assert "test ciblé" not in terminal.snapshot()
-        terminal.expect("48 tok")
+        terminal.expect("▏░")
         assert "fichiers modifiés" in terminal.snapshot()
         assert "test-asclii-key" not in terminal.raw
         terminal.done()

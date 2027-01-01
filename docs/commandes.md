@@ -1,6 +1,6 @@
 # Commandes ASCLII
 
-Le terminal propose **117 commandes** et **12 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
+Le terminal propose **118 commandes** et **12 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
 
 Les crochets signalent les arguments facultatifs. Les commandes personnelles s’ajoutent à cette liste.
 
@@ -52,8 +52,8 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/explore [question]` | Explorer les fichiers et les dépendances en lecture seule | — |
 | `/goal [objectif \| status \| pause \| resume \| done \| clear]` | Démarrer un objectif suivi et le conserver entre les tours | — |
 | `/harness [run scénario.json \| numéro \| export fichier.json]` | Voir les actions, contrôles et erreurs du tour | — |
-| `/orchestrator [objectif]` | Coordonner le travail et proposer des délégations | — |
-| `/parallel agent1,agent2 tâche` | Lancer jusqu’à cinq analyses indépendantes en parallèle | — |
+| `/orchestrator [objectif]` | Développer et répartir le travail entre des sous-agents | — |
+| `/parallel agent1,agent2 tâche` | Lancer des analyses indépendantes en parallèle | — |
 | `/plan [objectif]` | Planifier en lecture seule | — |
 | `/quick question` | Poser une question isolée sans outils, historique ni consignes de projet | — |
 | `/redteaming [objectif]` | Conduire la campagne d’évaluation adverse locale | `/redteam` |
@@ -61,6 +61,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/side [question]` | Poser une question dans une branche de lecture isolée | — |
 | `/spawn profil tâche` | Lancer un agent de lecture dans une nouvelle discussion | — |
 | `/subagents [id]` | Retrouver et ouvrir les agents lancés depuis ce fil | — |
+| `/terminal [profil demande \| liste JSON \| -]` | Lancer des sous-agents ASCLII dans des terminaux séparés | — |
 | `/test [objectif]` | Confier la validation à l’agent de tests | — |
 | `/todos` | Retrouver le dernier plan présenté par l’agent | — |
 | `/web [on \| off \| demande]` | Activer la recherche web ou lancer une recherche ponctuelle | — |
@@ -135,7 +136,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/pet [lynx \| owl \| bot \| fox \| off]` | Choisir la mascotte ASCII | — |
 | `/privacy [on \| off]` | Masquer e-mails, IP et profils Windows à l’écran | — |
 | `/raw [on \| off]` | Afficher la réponse Markdown brute | — |
-| `/statusline [agent model mode permissions tokens cwd branch id \| off \| reset]` | Configurer les champs de la ligne d’état | — |
+| `/statusline [agent model mode permissions context tokens cwd branch id \| off \| reset]` | Configurer les champs de la ligne d’état | — |
 | `/theme [nom \| #RRGGBB [#RRGGBB] \| mix teinte1 teinte2 \| save nom \| delete nom \| list \| reset]` | Prévisualiser les couleurs et composer un duo | `/themes` |
 | `/timestamps [on \| off]` | Afficher l’heure des événements | — |
 | `/title [texte avec {project} {agent} {model} \| off \| reset]` | Définir le titre de la fenêtre du terminal | — |

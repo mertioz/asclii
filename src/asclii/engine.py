@@ -69,6 +69,7 @@ MUTATIONS = {
     "move_file",
     "delete_file",
     "run_shell",
+    "terminal_agents",
     "start_process",
     "stop_process",
     "mcp_call",

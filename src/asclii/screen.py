@@ -40,7 +40,7 @@ from prompt_toolkit.utils import get_cwidth
 
 from . import views as view
 from .common import Problem, redact
-from .editor import CommandHistory, Suggestions, depth, plugin_hint
+from .editor import CommandHistory, Suggestions, cycle_agent, depth, plugin_hint
 from .idle import ActivityInput, Idle
 from .picker import Picker
 from .processes import clipboard
@@ -644,10 +644,24 @@ class Screen:
                 else:
                     self.buffer.cursor_down()
             elif self.mode == "read":
-                if up:
+                if self.buffer.document.line_count == 1 and not self.host.s.pending:
+                    mode = cycle_agent(self.host, direction)
+                    self.feedback = (
+                        f"↑↓  {mode} · {self.host.ext.agents[mode][0]}",
+                        time.monotonic() + 1.5,
+                    )
+                elif up:
                     self.buffer.auto_up()
                 else:
                     self.buffer.auto_down()
+
+        @keys.add("c-up", filter=Condition(lambda: self.mode == "read"))
+        @keys.add("c-down", filter=Condition(lambda: self.mode == "read"))
+        def history(e):
+            if e.key_sequence[0].key == "c-up":
+                self.buffer.history_backward()
+            else:
+                self.buffer.history_forward()
 
         @keys.add("pageup")
         @keys.add("pagedown")
@@ -1161,6 +1175,9 @@ class Screen:
         elif self.mode == "work" and self.ui.activity:
             line = [(p.muted, self.host.s.model), (p.faint, "    ·    "), (p.accent, self.host.s.agent)]
         else:
-            line = view.footer(self.host, p, width, self.scroll)
+            sheet.at(0, 0, view.footer(self.host, p, width, self.scroll))
+            return sheet.lines
+        if self.mode in ("read", "work"):
+            line = view.with_context(self.host, p, width, line)
         sheet.at(0, 0, line)
         return sheet.lines

@@ -10,6 +10,7 @@ import zipfile
 from .. import __version__
 from .. import continuous as cont
 from ..common import Problem, identifier, short_path, switch, timestamp
+from ..context_display import context_display
 from ..key_export import export_keys, list_keys
 from ..keyroute import KeyRoute
 from ..meter import PRICE_DATE, WINDOWS, dollars, limits, merged, model_name, precise_dollars
@@ -633,15 +634,16 @@ def status(a, arg, key):
                 if s.completion_window != "soonest" or a.cfg.optimization == "eco"
                 else "défaut du projet",
             ),
-            ("Contexte", "Éco" if a.cfg.optimization == "eco" else "Équilibré"),
-            ("Fenêtre", "immédiate" if a.client.provider != "openai" else s.completion_window),
+            ("Profil de contexte", "Éco" if a.cfg.optimization == "eco" else "Équilibré"),
+            ("Délai de réponse", "immédiat" if a.client.provider != "openai" else s.completion_window),
             ("Recherche web", "oui" if a.cfg.search else "non"),
             ("Tours", len(s.turns)),
-            ("Tokens", s.usage_total()["input"] + s.usage_total()["output"]),
+            ("Tokens cumulés", s.usage_total()["input"] + s.usage_total()["output"]),
             ("Objectif", s.goal_status + " " + s.goal if s.goal else "aucun"),
             ("En attente", s.pending.get("rid") or s.pending.get("stage", "non")),
             ("Échéance", s.pending.get("deadline") or "—"),
             ("MCP", ", ".join(a.servers) or "aucun"),
+            ("Contexte · dernière entrée", context_display(s).details()),
         ],
         kind="status",
     )

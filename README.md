@@ -6,7 +6,7 @@ Des agents de code OpenAI et DeepSeek dans le terminal, sous Linux et Windows. D
 
 ![Accueil animé sur fond noir carmin dans PowerShell](docs/apercu.png)
 
-[115 commandes et 11 alias](docs/commandes.md) · [Changements de commandes](docs/migration-commandes.md) · [Extensions locales](docs/extensions.md) · [Sources, compilation et tests](docs/developpement.md)
+[118 commandes et 12 alias](docs/commandes.md) · [Changements de commandes](docs/migration-commandes.md) · [Extensions locales](docs/extensions.md) · [Sources, compilation et tests](docs/developpement.md)
 
 ## Contrôler ASCLII depuis Android
 
@@ -121,6 +121,8 @@ Chaque reprise peut entraîner un nouvel appel facturé. Un flux interrompu peut
 | `Ctrl+D` sur une ligne vide | Quitter. `/exit` fait de même. |
 
 ## Coût et contexte
+
+La jauge en bas du terminal représente les tokens d’entrée du dernier appel par rapport à la fenêtre déclarée du modèle. Elle se met à jour à chaque relevé du fournisseur. Les points indiquent une mesure ou une capacité indisponible. `/status` affiche les chiffres et le pourcentage, par exemple `30 661 / 1 048 576 tokens · 2,92 %`. Les tokens cumulés de la session restent séparés. Pour ne garder que la jauge, utilise `/statusline context`. Le champ historique `tokens` affiche la même jauge.
 
 Le **profil équilibré** est actif à l’installation. Il conserve le modèle sélectionné et son effort normal pour le code. L’historique retransmis est limité par défaut à 32 000 caractères. Quand il devient trop long, ASCLII le réduit par paliers sur ton PC et recherche les anciens passages utiles à la demande. Les contraintes, les fichiers modifiés et les derniers résultats sont prioritaires. Un résumé local peut omettre des détails. La transcription intégrale reste dans `/timeline` et les règles qui ne doivent jamais être oubliées peuvent être notées dans `AGENTS.md` ou `/memory`.
 
@@ -341,14 +343,51 @@ Les tours ordinaires utilisent `store: false` sur Responses. Persistent et `/rem
 | `/plan`, `/ask`, `/explore` | Préparer, expliquer ou cartographier en lecture seule. |
 | `/debug`, `/test`, `/docs` | Corriger, tester ou documenter. |
 | `/review` | Relire les changements Git en lecture seule. Accepte aussi `staged`, `turn`, `branch main`, un hash ou une PR avec GitHub CLI connecté. |
-| `/orchestrator` | Coordonner le travail et proposer une délégation facturée séparément. |
+| `/orchestrator` | Développer et répartir le travail entre des sous-agents. |
 | `/redteaming [objectif \| cibles]` | Conduire la campagne d’évaluation adverse et déléguer les analyses. |
 | `/spawn explore Où est le serveur ?` | Lancer une analyse indépendante en lecture seule. |
 | `/parallel plan,review Examine cette migration` | Lancer deux analyses simultanées et réunir leurs réponses. |
 | `/side Pourquoi ce choix ?` | Poser une question à part sur le contexte actuel. |
 | `/subagents` | Rouvrir une discussion liée. |
 
-`/agent` ouvre le sélecteur. Les agents lancés en parallèle sont isolés en lecture seule, jusqu’à cinq à la fois. Chaque agent consomme sa propre part de tokens. `/usage` présente le total local et les sous-totaux connus. Le tableau de bord du fournisseur reste la référence pour la facturation. Désactive Persistent avant de lancer ces analyses parallèles.
+`/agent` ouvre le sélecteur. La commande `/parallel` lance jusqu’à cinq analyses de lecture hors du mode Orchestrator. Chaque agent consomme sa propre part de tokens. `/usage` présente le total local et les sous-totaux connus. Le tableau de bord du fournisseur reste la référence pour la facturation. Désactive Persistent avant de lancer ces analyses parallèles.
+
+### Lancer des agents dans des terminaux séparés
+
+Dans le champ de saisie, **↑ et ↓** parcourent les modes de `/agent`, y compris les profils Markdown. Ton brouillon reste en place. Dans un menu ou un message de plusieurs lignes, les flèches servent à naviguer. Utilise **Ctrl+↑ et Ctrl+↓** pour retrouver l’historique de saisie.
+
+`/orchestrator` développe dans le projet et peut lancer autant de missions indépendantes que nécessaire. Les travaux excédant les places disponibles attendent leur tour. En mode Orchestrator, `/parallel` accepte aussi plus de cinq analyses et plusieurs fois le même profil. Les analyses de `/parallel` restent en lecture seule.
+
+Pour ouvrir une fenêtre ASCLII par tâche, utilise `/terminal`. Le modèle dispose de l’outil `terminal_agents` dans les profils de développement et d’orchestration. Les agents de premier niveau peuvent ouvrir des fenêtres. Un sous-agent lancé dans un terminal peut à son tour déléguer en mode Orchestrator.
+
+```text
+/terminal review Relis les modifications sans toucher aux fichiers.
+/terminal [{"agent":"code","name":"Interface","task":"Modifie uniquement la page d’accueil."},{"agent":"test","name":"Tests","task":"Ajoute les tests dans tests/."}]
+/subagents
+```
+
+Chaque fenêtre affiche la demande et exécute le modèle sélectionné dans sa propre session. Les agents partagent le dossier du projet. Répartis les écritures sur des fichiers distincts. Les profils de lecture restent en lecture seule. Les autres héritent du mode d’autorisation de l’appelant et peuvent demander confirmation dans leur fenêtre. Chaque appel est facturé séparément. Les budgets restants en tokens et en dollars sont répartis entre les missions. Le parent reçoit les réponses sans attendre la fermeture des fenêtres. Appuie sur Entrée dans une fenêtre terminée pour la fermer.
+
+### Depuis Codex, Claude Code ou un autre client
+
+Avec ASCLII installé et connecté, un agent externe disposant d’un terminal peut lancer la commande suivante depuis le projet. Il doit avoir accès à la session graphique du PC.
+
+```bash
+asclii --json terminal review "Relis le dernier changement."
+```
+
+Pour envoyer plusieurs demandes ou du texte multiligne, passe un tableau JSON sur l’entrée standard. Les champs `agent` et `name` sont facultatifs. Sans profil précisé, ASCLII utilise `code`.
+
+```bash
+asclii --json terminal - <<'JSON'
+[
+  {"agent":"explore","task":"Repère les points d’entrée de l’interface."},
+  {"agent":"review","task":"Relis les tests de l’interface."}
+]
+JSON
+```
+
+La sortie est en JSON Lines. Lis l’événement `terminal_results`. Il indique l’identifiant du parent et la liste `results` dans l’ordre des demandes. Chaque résultat contient notamment `session`, `agent`, `model`, `usage` et `answer` ou `error`. Vérifie chaque résultat, car un seul agent peut échouer dans un lot. Pour rouvrir le fil, tape `asclii resume ID`.
 
 ## Travailler sans perdre les changements
 

@@ -311,10 +311,10 @@ def toggle(a, arg, key):
     GROUP,
     "Configurer les champs de la ligne d’état",
     "",
-    "[agent model mode permissions tokens cwd branch id | off | reset]",
+    "[agent model mode permissions context tokens cwd branch id | off | reset]",
 )
 def statusline(a, arg, key):
-    fields = "agent model mode permissions tokens cwd branch id"
+    fields = "agent model mode permissions context tokens cwd branch id"
     if not arg:
         a.ui.info("Affichés · " + a.cfg.statusline + "\nDisponibles · " + fields)
         if not a.ui.interactive:
@@ -362,6 +362,8 @@ def keymap(a, arg, key):
             ("Commande", "Raccourci"),
             [("/" + cmd, stroke) for cmd, stroke in a.cfg.keymap.items()]
             + [
+                ("Changer de mode", "↑ / ↓"),
+                ("Historique de saisie", "Ctrl+↑ / Ctrl+↓"),
                 ("Compléter", "Tab"),
                 ("Nouvelle ligne", "Alt+Entrée"),
                 ("Copier la sélection", "Ctrl+Shift+C"),

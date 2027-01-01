@@ -68,6 +68,7 @@ class App:
         self.last_denied = None
         self.running = True
         self.worker_enabled = False
+        self.terminal_child = False
         self.in_loop = False
         self.models_seen = []
         self.switch_session(session)
@@ -302,6 +303,12 @@ class App:
             secret=self.client.key,
             extensions=self.ext,
             browser=self.browser,
+            terminal_host=self
+            if role in ("code", "orchestrator", "debug", "test", "docs")
+            and not plugin
+            and delegate
+            and (not self.terminal_child or role == "orchestrator")
+            else None,
             plugin=plugin,
         )
 
@@ -498,12 +505,13 @@ class App:
     def parallel(self, roles, task):
         self.idle()
         self.client.require_key()
-        if not task.strip() or not (1 <= len(roles) <= 5):
+        coordinating = self.s.agent == "orchestrator"
+        if not task.strip() or not roles or (len(roles) > 5 and not coordinating):
             raise Problem(
                 "Indique 1 à 5 agents et une tâche. Exemple  /parallel review,explore Examine les tests"
             )
         resolved = [self.resolve_agent(name) for name in roles]
-        roles = list(dict.fromkeys(resolved))
+        roles = resolved if coordinating else list(dict.fromkeys(resolved))
         if len(roles) < len(resolved):
             self.ui.info("Profils identiques regroupés · un lancement par profil.")
         guard(self.s, self.s.model, fast=self.s.fast)
@@ -513,7 +521,7 @@ class App:
         self.ui.busy("Agents en lecture · " + ", ".join(roles), phase="think")
         results = []
         try:
-            with ThreadPoolExecutor(max_workers=len(roles)) as pool:
+            with ThreadPoolExecutor() as pool:
                 tasks = {pool.submit(self._child, role, task, split=len(roles)): role for role in roles}
                 for future in as_completed(tasks):
                     role = tasks[future]

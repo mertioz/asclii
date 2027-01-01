@@ -21,6 +21,8 @@ class WorkerUI(UI):
     def emit(self, event, **fields):
         if not self.attached:
             return
+        if event == "working" and self.host and self.host.s.last_usage:
+            fields["last_usage"] = self.host.s.last_usage
         try:
             print(json_string({"type": event, **fields}), flush=True)
             if self.detach and event == "continu_started":
@@ -130,6 +132,8 @@ def launch(app, session, detach):
             elif kind == "error":
                 error = text
             elif kind == "working":
+                if event.get("last_usage"):
+                    session.last_usage = event["last_usage"]
                 ui.busy(text, phase="think")
             elif kind in ("warning", "info", "progress", "tool", "tool_result", "diff"):
                 ui.stop_busy()

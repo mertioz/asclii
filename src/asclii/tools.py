@@ -202,6 +202,11 @@ DELEGATE = spec(
     task="string Standalone task including all relevant context",
     name="string Short name for the child session, or empty to name it from the task",
 )
+TERMINALS = spec(
+    "terminal_agents",
+    "Open separate ASCLII terminals, run independent tasks concurrently and return their answers and session IDs. Each task uses additional API calls.",
+    tasks='string JSON array of objects, e.g. [{"agent":"review","task":"Check tests"},{"agent":"code","task":"Implement UI"}]. Optional name per task. The profiles code, debug, test and docs can edit.',
+)
 PLAN = spec(
     "update_plan",
     "Show a brief plan or progress report to the user.",
@@ -229,6 +234,7 @@ class Toolbox:
         secret="",
         extensions=None,
         browser=None,
+        terminal_host=None,
         plugin=None,
     ):
         self.ws = ws
@@ -246,6 +252,7 @@ class Toolbox:
         self.observed = {}
         self.extensions = extensions
         self.browser = browser
+        self.terminal_host = terminal_host
         self.plugin = plugin
         self.programs = {
             k: v for k, v in (extensions.commands if extensions else {}).items() if isinstance(v, Program)
@@ -253,6 +260,8 @@ class Toolbox:
         self.specs = [*READ, PLAN]
         if self.can_write:
             self.specs.extend(WRITE)
+            if terminal_host:
+                self.specs.append(TERMINALS)
             if browser is not None:
                 self.specs.append(BROWSER)
             if extensions is not None:
@@ -343,6 +352,18 @@ class Toolbox:
         ws = self.ws
         if self.plugin and self.plugin.get("installed") and name != "update_plan":
             raise Problem("Plugin déjà installé · " + self.plugin["installed"])
+        if name == "terminal_agents":
+            from .terminal_agents import batch, parse_tasks
+
+            tasks = parse_tasks(self.terminal_host, a["tasks"])
+            preview = "\n".join(f"{job['agent']} · {job['task']}" for job in tasks)
+            self.authorize(
+                "delegate",
+                f"Ouvrir {len(tasks)} terminaux ASCLII avec appels API distincts et les droits des profils ?\n"
+                + preview,
+                force=force,
+            )
+            return json_string(batch(self.terminal_host, tasks))
         if name == "verify_file":
             return harness.verify(ws, **a)
         if name == "browser":
@@ -507,6 +528,7 @@ def action_label(name, args):
         "delete_file": "Suppression",
         "move_file": "Déplacement",
         "run_shell": "shell",
+        "terminal_agents": "Sous-agents · terminaux",
         "start_process": "Terminal",
         "git_status": "Git · état",
         "git_diff": "Git · diff",

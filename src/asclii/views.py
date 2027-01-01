@@ -15,6 +15,7 @@ from rich.text import Text
 from rich.theme import Theme
 
 from .common import safe_text
+from .context_display import context_display
 from .motion import OBJECTS, painting, sequence
 
 type Line = list[tuple[str, str]]
@@ -152,9 +153,24 @@ def identity(a, w, p):
     return pair(left, right, w)
 
 
+def with_context(a, p, w, left, right=()):
+    if not {"context", "tokens"}.intersection(a.cfg.statusline.split()):
+        return pair(left, list(right), w) if right else fit(left, w)
+    width = min(w, max(6, min(24, w // 4)))
+    display = context_display(a.s)
+    filled, empty = display.bar(width, a.cfg.tui == "ascii")
+    color = p.highlight if display.maximum and (display.used or 0) >= 0.9 * display.maximum else p.accent2
+    gauge = [(color, filled), (p.faint, empty)]
+    # Réserver la jauge avant de tronquer les libellés, même sur une fenêtre étroite.
+    room = w - width - 2
+    if room < 6 or not (left or right):
+        return gauge
+    content = pair(left, list(right), room) if right else fit(left, room)
+    return content + [("", " " * (w - width - cells(content)))] + gauge
+
+
 def footer(a, p, w, scroll=0):
     s = a.s
-    counts = s.usage_total()
     perm = {"ask": "confirmer", "read": "lecture", "auto": "édition auto", "full": "accès complet"}[
         a.permission
     ]
@@ -168,7 +184,6 @@ def footer(a, p, w, scroll=0):
         else "Persistent 24 h"
         if s.persistent
         else s.effort,
-        "tokens": f"{counts['input'] + counts['output']:,} tok".replace(",", " "),
         "permissions": perm,
         "cwd": s.root.name,
         "id": s.short,
@@ -179,8 +194,6 @@ def footer(a, p, w, scroll=0):
         if not bits.get(name):
             continue
         if name == "mode" and bits[name] == "auto":
-            continue
-        if name == "tokens" and bits[name] == "0 tok":
             continue
         if name == "permissions" and perm == "confirmer":
             continue
@@ -210,7 +223,7 @@ def footer(a, p, w, scroll=0):
         right = [(p.accent2, "/"), (p.muted, " commandes")] + (
             [(p.faint, "    "), (p.accent2, "@"), (p.muted, " fichier")] if w > 62 else []
         )
-    return pair(result, right, w)
+    return with_context(a, p, w, result, right if result or s.pending or scroll else ())
 
 
 def menu(page, p, title, items, active, *, footer_hint="", compact=False):

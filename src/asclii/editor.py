@@ -10,7 +10,7 @@ from prompt_toolkit import PromptSession
 from prompt_toolkit.application import Application
 from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.enums import EditingMode
-from prompt_toolkit.filters import completion_is_selected, has_completions
+from prompt_toolkit.filters import Condition, completion_is_selected, has_completions
 from prompt_toolkit.history import InMemoryHistory
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.keys import Keys
@@ -33,6 +33,15 @@ def plugin_hint(text):
     if re.search(r"\s--i(\s|$)", text):
         return " consignes d’installation" if text.rstrip().endswith(" --i") else ""
     return "  [--i consignes d’installation facultatives]"
+
+
+def cycle_agent(app, direction):
+    """Parcourir aussi les profils Markdown, sans envoyer ni effacer la saisie."""
+    modes = list(app.ext.agents)
+    if not app.s.pending:
+        app.s.agent = modes[(modes.index(app.s.agent) + direction) % len(modes)]
+        app.ui.title(app.s)
+    return app.s.agent
 
 
 def depth(ui):
@@ -185,6 +194,7 @@ class Suggestions(Completer):
                 "update": ["status", "check", "now", "on", "off"],
                 "logout": list(PROVIDERS),
                 "agent": list(app.ext.agents),
+                "terminal": list(app.ext.agents),
                 "theme": [
                     *available(app.cfg),
                     "mix",
@@ -290,6 +300,23 @@ class Editor:
         def newline(e):
             e.current_buffer.insert_text("\n")
 
+        can_switch = ~has_completions & Condition(
+            lambda: not app.s.pending and self.session.default_buffer.document.line_count == 1
+        )
+
+        @keys.add("up", filter=can_switch)
+        @keys.add("down", filter=can_switch)
+        def switch_agent(e):
+            cycle_agent(app, -1 if e.key_sequence[0].key == "up" else 1)
+
+        @keys.add("c-up")
+        def previous(e):
+            e.current_buffer.history_backward()
+
+        @keys.add("c-down")
+        def following(e):
+            e.current_buffer.history_forward()
+
         @keys.add("tab", filter=has_completions)
         def use(e):
             b = e.current_buffer
@@ -372,7 +399,6 @@ class Editor:
         if hint := plugin_hint(self.session.default_buffer.text):
             return [(a.ui.muted, hint)]
         s = a.s
-        counts = s.usage_total()
         fields = {
             "agent": s.agent,
             "model": s.model,
@@ -381,7 +407,6 @@ class Editor:
             else "Persistent 24 h"
             if s.persistent
             else s.effort,
-            "tokens": f"{counts['input'] + counts['output']:,} tok".replace(",", " "),
             "permissions": {
                 "ask": "confirmer",
                 "read": "lecture",
@@ -403,7 +428,14 @@ class Editor:
             bits.append("/continue")
         if not a.client.key:
             bits.append("/connect")
-        return [(a.ui.muted, "  " + a.ui.clean("  ·  ".join(bits))[: max(5, a.ui.console.width - 3)])]
+        from .views import with_context
+
+        return with_context(
+            a,
+            a.ui.palette,
+            max(1, a.ui.console.width - 1),
+            [(a.ui.muted, "  " + a.ui.clean("  ·  ".join(bits)))],
+        )
 
     def read(self):
         text = self.app.draft

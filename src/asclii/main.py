@@ -43,6 +43,8 @@ HELP = """Démarrage
   asclii --continu --background exec "Teste et corrige le projet"
   asclii --persistent                   activer Persistent sur GPT-6.3 Astra
   asclii /plugins add outil.zip --i "Utilise Python"
+  asclii terminal review "Relis le code"    ouvrir un agent ASCLII dans un terminal
+  asclii --json terminal -              lire les tâches sur stdin et rendre les résultats en JSON Lines
   asclii /help                          lister les commandes disponibles
 
 Dans le terminal, tape / pour les commandes, @ pour les fichiers et Ctrl+C pour interrompre.
@@ -371,6 +373,7 @@ def run(opt):
                 raise Problem("Le fichier de sortie existe déjà.")
         result = None
         command_map = {
+            "terminal": "terminal",
             "login": "connect",
             "auth": "connect",
             "connect": "connect",
@@ -492,6 +495,10 @@ def main():
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     try:
+        if sys.argv[1:] == ["--terminal-worker"]:
+            from .terminal_agents import worker
+
+            return worker()
         if sys.argv[1:] == ["--continu-worker"]:
             from .continuous_worker import worker
 

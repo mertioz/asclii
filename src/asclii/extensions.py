@@ -63,8 +63,10 @@ AGENTS = {
         True,
     ),
     "orchestrator": (
-        "Coordonner",
-        "Décompose l'objectif, utilise des analyses indépendantes si elles sont autorisées, intègre les résultats et vérifie le produit final.",
+        "Développer et coordonner",
+        "Implémente la demande dans le projet comme en mode code. Explore avant d’éditer, conserve les modifications existantes, "
+        "répartis les travaux indépendants entre autant de sous-agents que nécessaire avec terminal_agents si disponible, "
+        "évite les éditions concurrentes du même fichier, intègre les résultats et vérifie le produit final.",
         True,
     ),
     "redteaming": (
