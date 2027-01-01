@@ -64,6 +64,13 @@ MUTATIONS = {
     "browser",
     "cyber",
     "delegate",
+    "set_aim",
+    "allow_target",
+    "note_observation",
+    "open_lead",
+    "file_issue",
+    "retest_issue",
+    "attest_aim",
 }
 
 

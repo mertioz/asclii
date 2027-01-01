@@ -378,6 +378,7 @@ def run(opt):
             "browser": "browser",
             "harness": "harness",
             "cyber": "cyber",
+            "assess": "assess",
             "keys": "keys",
             "logout": "logout",
             "doctor": "doctor",
@@ -540,10 +541,16 @@ def main():
         if "/plugins" in args and "--i" in args and args.index("/plugins") < args.index("--i"):
             start = args.index("--i")
             args = [*args[:start], "--", *args[start:]]
+        flags = {
+            "cyber": ("--option", "--out"),
+            "/cyber": ("--option", "--out"),
+            "assess": ("--option", "--witness"),
+            "/assess": ("--option", "--witness"),
+        }
         for i, word in enumerate(args):
-            if word in ("cyber", "/cyber") and any(k in args[i + 1 :] for k in ("--option", "--out")):
+            if word in flags and any(k in args[i + 1 :] for k in flags[word]):
                 args = [*args[:i], " ".join(args[i:])]
-                if word == "cyber":
+                if not word.startswith("/"):
                     args[-1] = "/" + args[-1]
                 break
         return run(parser().parse_intermixed_args(args))

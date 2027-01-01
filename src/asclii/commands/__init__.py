@@ -128,6 +128,7 @@ def load_commands():
         "account",
         "agents",
         "automation",
+        "campaign",
         "conversation",
         "extras",
         "history",

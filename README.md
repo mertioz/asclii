@@ -488,6 +488,36 @@ La recherche par dossier reprend les exclusions du projet et de Git. Les contrô
 
 Pour enregistrer un rapport complet, ajoute `--out nouveau.json`. En scénario local, `{"tool":"cyber","action":"secrets","target":"src","assert":{"findings_count":0}}` compare le champ du rapport à la valeur attendue.
 
+## Campagne d’évaluation adverse locale
+
+`/assess` conduit une campagne de red teaming local : périmètre déclaré, constats
+datés, griefs gradués, revérification et rapport exportable. Tout reste dans les
+données du compte, sans clé API ni envoi au fournisseur. Le modèle dispose des
+mêmes actions (`set_aim`, `allow_target`, `note_observation`, `open_lead`,
+`file_issue`, `retest_issue`, `attest_aim`, `campaign_state`).
+
+```text
+/assess open Prouver l’accès au service local
+/assess allow service.local
+/assess note service.local ok Jeton reflété dans l’en-tête --witness preuve.txt
+/assess issue service.local exposition prouve Reflet de jeton o1
+/assess lead Vérifier le cache HTTP --option o1,g1
+/assess retest g1
+/assess attest a1 g1
+/assess seal
+/assess export rapport.json
+```
+
+| Règle | Effet |
+| --- | --- |
+| Périmètre | Un constat hors périmètre reste un renseignement et ne devient jamais un grief. |
+| Niveaux | `prouve`, `indice`, `soupcon`. Sans témoin reproductible, un grief prouvé est ramené à indice. |
+| Constats | Un résultat négatif sans acteur ni méthode déclenche un avertissement. |
+| Doublons | Un énoncé identique sur la même cible fusionne et enrichit le grief existant. |
+| Revérification | `retest` relit les témoins seuls : un échec retire le grief, ses pistes et l’objectif qu’il étayait. |
+| Conclusion | Un objectif n’est attesté que par des griefs confirmés après revérification. |
+| Scellé | Après `seal`, les constats sont figés ; les griefs restent ouverts au retrait. |
+
 ## Ajouter un plugin avec le modèle actif
 
 Donne à `/plugins add` un fichier, un dossier, une archive, une URL ou une description. Le modèle sélectionné dans `/model` se charge de créer ou d’adapter le plugin. **Ajoute `--i` à la fin pour préciser comment l’installer.** Cette option est facultative et le terminal la rappelle pendant la saisie.

@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 
+from . import assess, cyber, harness
 from . import browser as browsing
-from . import cyber, harness
 from .common import Problem, clip, fingerprint, json_string, redact, safe_text
 from .extensions import Program
 from .permissions import automatic
@@ -49,6 +49,58 @@ CYBER = spec(
     option="string Name for baseline/diff, indicator list file for indicators, otherwise empty",
     output="string Optional new project JSON file or empty",
 )
+ASSESS = [
+    spec(
+        "campaign_state",
+        "Read the local assessment campaign: scope, aims, observations, leads and issues.",
+    ),
+    spec(
+        "set_aim",
+        "Declare one thing the campaign must settle before any conclusion.",
+        text="string Objective, one sentence",
+    ),
+    spec(
+        "allow_target",
+        "Put one target, host or path pattern inside the campaign scope.",
+        target="string Target, host or path pattern",
+    ),
+    spec(
+        "note_observation",
+        "Record one observed fact. Anything outside scope stays intel and never becomes an issue.",
+        target="string Tested target",
+        outcome="string " + ", ".join(assess.OUTCOMES),
+        detail="string What was observed, factually",
+        witness="string Relative witness file in the project, or empty",
+        actor="string Account, session or identity used, or empty",
+        method="string Method or tool version, or empty",
+    ),
+    spec(
+        "open_lead",
+        "Record a hypothesis and the observations or issues it rests on.",
+        hypothesis="string Hypothesis to test next",
+        parents="string Comma separated references such as o3,g1, or empty",
+    ),
+    spec(
+        "file_issue",
+        "File a graded finding inside scope, bound to supporting observations. Duplicates merge.",
+        target="string Target inside declared scope",
+        kind="string Short finding type, e.g. access, injection, exposure",
+        grade="string " + ", ".join(assess.GRADES),
+        claim="string One sentence claim",
+        witnesses="string Comma separated observation references such as o2,o5",
+    ),
+    spec(
+        "retest_issue",
+        "Re-verify one issue from its stored witnesses alone. Failures retract it.",
+        issue="string Issue reference such as g1",
+    ),
+    spec(
+        "attest_aim",
+        "Mark an aim proven by re-verified issues only. Retracted ones never count.",
+        aim="string Aim reference such as a1 or its exact text",
+        issues="string Comma separated confirmed issue references such as g1,g3",
+    ),
+]
 READ = [
     spec("harness_status", "Actions, checks and failures in this turn."),
     spec(
@@ -200,6 +252,7 @@ class Toolbox:
                 self.specs.append(BROWSER)
             if extensions is not None:
                 self.specs.append(CYBER)
+                self.specs.extend(ASSESS)
             if plugin:
                 self.specs.append(
                     spec(
@@ -301,6 +354,18 @@ class Toolbox:
                     "file", f"Rapport · {a['action']} · {a['output'] or a['option']} ?", force=force
                 )
             return cyber.report(ws, self.extensions.home, **a)
+        if name in assess.TOOLS:
+            if name in ("file_issue", "retest_issue"):
+                self.authorize(
+                    "file",
+                    "Campagne · "
+                    + name
+                    + " · "
+                    + clip(a.get("target") or a.get("issue") or "", 120)
+                    + " ?",
+                    force=force,
+                )
+            return json_string(assess.invoke(ws, self.extensions.home, name, a))
         if name == "install_plugin":
             self.authorize("file", "Installer et activer le plugin " + a["name"] + " ?", force=force)
             result = install(
@@ -409,6 +474,8 @@ class Toolbox:
 
 
 def action_label(name, args):
+    if name in assess.TOOLS:
+        return "Campagne · " + name
     if name in ("browser", "cyber"):
         return ("Navigateur" if name == "browser" else "Cyber") + " · " + clip(args["action"], 32)
     if name == "harness_status":

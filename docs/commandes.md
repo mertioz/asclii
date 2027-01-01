@@ -1,6 +1,6 @@
 # Commandes ASCLII
 
-Le terminal propose **115 commandes** et **11 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
+Le terminal propose **116 commandes** et **11 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
 
 Les crochets signalent les arguments facultatifs. Les commandes personnelles s’ajoutent à cette liste.
 
@@ -68,6 +68,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 
 | Commande | Fonction | Alias |
 | --- | --- | --- |
+| `/assess [open objectif \| allow cible \| note cible résultat constat \| issue cible type niveau constats énoncé \| retest grief \| attest objectif griefs \| seal \| status \| export rapport.json]` | Campagne d’évaluation adverse locale et griefs vérifiés | — |
 | `/bg commande` | Lancer une commande shell en arrière-plan | — |
 | `/cd chemin` | Ouvrir un autre dossier ou y déplacer la discussion | `/move` |
 | `/context [demande à simuler]` | Estimer localement le prochain contexte et voir sa répartition | — |
