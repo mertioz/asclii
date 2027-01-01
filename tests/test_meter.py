@@ -267,3 +267,23 @@ def test_key_meter_counts_children_once(app, env):
     assert not old
     assert totals[app.client.usage_id]["requests"] == 2
     assert totals[app.client.usage_id]["input"] == 2000
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        {"input_tokens": 10},
+        {"input_tokens": 10, "output_tokens": None},
+        {"input_tokens": 10, "output_tokens": -100},
+        {"input_tokens": "n/a", "output_tokens": 8},
+    ],
+)
+def test_invalid_token_totals_pause_before_next_request(app, env, usage):
+    app.execute("/budget tokens 1000")
+    env.replies.append({**completed(), "usage": usage})
+    assert app.ask("première réponse") == "ok"
+    assert app.s.usage["missing_usage"] == app.s.usage["unpriced"] == 1
+    assert app.s.usage["input"] >= 0 and app.s.usage["output"] >= 0
+    with pytest.raises(Problem, match="compteur manquant"):
+        app.ask("suite")
+    assert len(env.requests) == 1

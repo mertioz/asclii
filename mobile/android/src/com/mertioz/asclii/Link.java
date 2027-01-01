@@ -5,6 +5,7 @@ import android.content.pm.PackageManager;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.os.Build;
+import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Log;
@@ -157,7 +158,9 @@ final class Link {
         return ssl;
     }
 
-    private void register(int port) {
+    private synchronized void register(int port) {
+        if (stopped)
+            return;
         NsdServiceInfo info = new NsdServiceInfo();
         info.setServiceName(instance);
         info.setServiceType("_asclii._tcp.");
@@ -167,6 +170,8 @@ final class Link {
             public void onServiceUnregistered(NsdServiceInfo s) {}
             public void onRegistrationFailed(NsdServiceInfo s, int code) {
                 log("NSD " + code);
+                if (mode == 1)
+                    status("Connexion impossible");
             }
             public void onUnregistrationFailed(NsdServiceInfo s, int code) {}
         };
@@ -213,6 +218,8 @@ final class Link {
                         register(server.getLocalPort());
                     } catch (RuntimeException e) {
                         log("NSD indisponible");
+                        if (mode == 1)
+                            throw e;
                     }
                 }
                 if (mode != 1)
@@ -226,8 +233,8 @@ final class Link {
                         if (stopped)
                             return;
                         socket.setSoTimeout(0);
+                        lastRead = SystemClock.elapsedRealtime();
                         peer = socket;
-                        lastRead = System.currentTimeMillis();
                         DataInputStream input =
                             new DataInputStream(new BufferedInputStream(socket.getInputStream()));
                         while (!stopped) {
@@ -236,7 +243,7 @@ final class Link {
                                 throw new IOException("Taille");
                             byte[] bytes = new byte[n];
                             input.readFully(bytes);
-                            lastRead = System.currentTimeMillis();
+                            lastRead = SystemClock.elapsedRealtime();
                             listener.receive(this, new JSONObject(new String(bytes, StandardCharsets.UTF_8)));
                         }
                     } catch (Exception e) {
@@ -275,9 +282,9 @@ final class Link {
                     r.shutdown();
                     return;
                 }
-                long until = System.currentTimeMillis() + 18000;
+                long until = SystemClock.elapsedRealtime() + 18000;
                 while (!stopped && r.isOpen()) {
-                    if (peer == null && System.currentTimeMillis() > until)
+                    if (peer == null && SystemClock.elapsedRealtime() > until)
                         break;
                     sleep(500);
                 }
@@ -351,10 +358,10 @@ final class Link {
         }
     }
 
-    void send(JSONObject message) {
+    boolean send(JSONObject message) {
         SSLSocket current = peer;
-        if (current == null || stopped)
-            return;
+        if (current == null || stopped || current.isClosed() || stale())
+            return false;
         writer.execute(() -> {
             try {
                 byte[] data = message.toString().getBytes(StandardCharsets.UTF_8);
@@ -366,13 +373,14 @@ final class Link {
                 close(current);
             }
         });
+        return true;
     }
 
     boolean stale() {
-        return peer != null && System.currentTimeMillis() - lastRead > 50000;
+        return peer != null && SystemClock.elapsedRealtime() - lastRead > 50000;
     }
 
-    void stop() {
+    synchronized void stop() {
         stopped = true;
         writer.shutdownNow();
         if (registration != null)

@@ -117,7 +117,7 @@ Le **profil équilibré** est actif à l’installation. Il conserve le modèle 
 | `/context Vérifie le fichier @src/main.py` | Préparer localement une estimation de cette demande, sans l’envoyer. |
 | `/usage` ou `/cost` | Voir les tokens mesurés, les lectures et écritures du cache, le coût estimé et les sous-agents. |
 | `/usage key` | Voir les tokens et le coût en dollars de la clé active sur tous les projets conservés. Avec Vercel, voir aussi le solde partagé du Token Pass. |
-| `/usage keys` | Lister les identifiants locaux des clés et leurs totaux. |
+| `/usage keys` | Lister les identifiants locaux et leurs totaux, y compris les clés de secours encore inutilisées. |
 | `/usage key identifiant` | Choisir une clé dans cette liste, sans saisir son secret. |
 | `/usage last` | Examiner le dernier appel direct enregistré avec ses détails. |
 | `/usage project` ou `/usage all` | Additionner les appels conservés localement, sans compter deux fois les agents. Dans PowerShell, `asclii usage` affiche le projet courant et `asclii usage --all` tous les dossiers. |

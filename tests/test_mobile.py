@@ -457,3 +457,44 @@ def test_phone_control_continuous_during_call(env, monkeypatch, action):
             assert saved.last == "Fin" and len(calls) == saved.usage["requests"] == 2
         else:
             assert not saved.pending and saved.turns[-1]["continu"]["phase"] == "cancelled"
+
+
+def test_stale_command_not_applied_to_another_view(env):
+    from asclii.state import Settings
+
+    s = Session(str(env.root))
+    env.store.save(s)
+    with phone(env) as ui:
+        ui.send("reopen", id=s.id)
+        shown = receive(ui)[-2]
+        view = {k: shown[k] for k in ("id", "revision", "task", "permission", "model", "effort")}
+        s.name = "Modifiée sur PC"
+        env.store.save(s)
+        ui.send("run", text="/continu on", **view)
+        events = receive(ui)
+        assert any(e["type"] == "rejected" for e in events)
+        assert env.store.get(s.id).revision == s.revision
+        view["revision"] = s.revision
+        ui.send("run", text="/rename test", **{**view, "id": "autre"})
+        assert any(e["type"] == "rejected" for e in receive(ui))
+        cfg = Settings.load(env.home)
+        cfg.permission = "full"
+        cfg.motifs = {"think": "atome", "tool": "infini"}
+        cfg.save(env.home)
+        ui.send("run", text="/rename test", **view)
+        data = receive(ui)
+        assert data[-2]["motifs"] == cfg.motifs
+        assert any(e["type"] == "rejected" for e in data)
+        assert env.store.get(s.id).name == s.name
+        ui.send("run", text="/rename test", **{**view, "permission": "full"})
+        assert receive(ui)[-2]["name"] == "test"
+
+
+def test_reopen_pending_after_provider_change(env):
+    s = Session(str(env.root), "deepseek-flash")
+    s.pending = {"stage": "send", "model": s.model}
+    env.store.save(s)
+    with phone(env) as ui:
+        ui.send("reopen", id=s.id)
+        current = receive(ui)[-2]
+        assert current["id"] == s.id and current["model"] == s.model and current["pending"]

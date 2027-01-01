@@ -150,6 +150,7 @@ class Toolbox:
         self.jobs = jobs
         self.servers = servers
         self.permission = permission
+        self.before_action = None
         self.writable = writable
         self.delegate = delegate
         self.secret = secret
@@ -173,10 +174,12 @@ class Toolbox:
             raise Denied("Session en lecture seule.")
         if preview:
             self.ui.patch(redact(clip(preview, 13000), self.secret))
-        if force or automatic(self.permission, kind):
-            return
-        if not self.ui.confirm(redact(description, self.secret)):
+        if not (force or automatic(self.permission, kind)) and not self.ui.confirm(
+            redact(description, self.secret)
+        ):
             raise Denied("Action refusée. Ne pas la contourner ni la reproposer à l’identique.")
+        if self.before_action:
+            self.before_action()
 
     def validate(self, name: str, args: dict):
         if name not in self.index:

@@ -134,10 +134,10 @@ def relay(tls, pin):
                 max_size=65536,
                 ping_interval=35,
             ) as ws:
+                delay = 1
                 print("Relais en attente", flush=True)
                 if ws.recv() != "ready":
                     raise ValueError()
-                delay = 1
                 raw, pipe = socket.socketpair()
                 threading.Thread(target=forward, args=(ws, pipe), daemon=True).start()
                 with raw:
@@ -145,7 +145,9 @@ def relay(tls, pin):
         except EOFError:
             pass
         except Exception as exc:
-            print(f"Liaison interrompue · {type(exc).__name__}", flush=True)
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            label = f"HTTP {status}" if status else type(exc).__name__
+            print(f"Liaison interrompue · {label}", flush=True)
             delay = min(delay * 2, 60)
         time.sleep(delay)
 

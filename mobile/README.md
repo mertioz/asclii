@@ -18,7 +18,7 @@ Dans **Options → Clés API**, choisis **Voir les priorités** pour afficher le
 
 Ouvre **Options → Autorisations** ou tape `/permission`. Le mode affiché dans l’en-tête est conservé sur le PC et le téléphone. `auto` laisse l’agent créer et modifier les fichiers mais demande ton accord pour les commandes shell, déplacements et suppressions. `full` supprime les confirmations pour les outils et les commandes, même après redémarrage. Pour revenir au mode initial, choisis `ask`.
 
-Au premier plan, le téléphone relit les préférences du PC environ toutes les huit secondes. Il applique le modèle, l’effort et les réglages de raisonnement au prochain tour disponible. Une conversation en attente garde ses paramètres en cours. Un changement de fournisseur ouvre un fil indépendant. L’ancien reste disponible dans le menu des conversations.
+Au premier plan, le téléphone relit les préférences du PC environ toutes les huit secondes. Il applique le modèle, l’effort et les réglages de raisonnement au prochain tour disponible. Une conversation en attente garde ses paramètres en cours. Si une demande arrive après un changement de conversation ou d’autorisations sur le PC, le téléphone affiche un avertissement et remet le texte dans le champ de saisie si celui-ci est vide. Vérifie le fil avant de renvoyer la demande. Un changement de fournisseur ouvre un fil indépendant. L’ancien reste disponible dans le menu des conversations.
 
 ### Mode continu
 
@@ -49,5 +49,7 @@ Le paquet cible Android 17 et demande Android 11 ou plus récent. La compilation
 ## Mises à jour et tests
 
 Les mises à jour automatiques de la version Linux suivent les publications stables GitHub. Redémarre la liaison après une mise à jour du service avec `systemctl --user restart asclii-mobile.service`. Android nécessite une installation signée. Le script `bash mobile/sync.sh` applique les changements locaux aux deux appareils. Utilise-le hors d’une génération en cours.
+
+Le relais remplace une liaison restée ouverte après une coupure dès que le même appareil se reconnecte avec son jeton. L’ancienne liaison ne peut plus transmettre de données à la nouvelle. Le PC et le téléphone établissent une nouvelle session TLS. Lance `node --test mobile/relay/worker.test.mjs` pour simuler ces coupures hors ligne.
 
 Les tests Python de `tests/test_mobile.py` utilisent une paire de sockets locale et des fournisseurs simulés. Ils vérifient la reprise, les commandes, la pagination, les révisions concurrentes, les refus d’action et le flux de réponse. Pour vérifier le trajet réel, compare `/status` depuis le Wi-Fi direct et le mode relais uniquement, puis repasse en automatique.

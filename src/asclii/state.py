@@ -369,6 +369,8 @@ class Settings:
             "persistent",
             "continuous",
             "thinking",
+            "motion",
+            "motifs",
             "recent_models",
         ):
             value = getattr(current, key)

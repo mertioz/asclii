@@ -227,31 +227,39 @@ class ResponsesClient:
         except (json.JSONDecodeError, UnicodeDecodeError) as ex:
             raise APIError(f"Réponse {self.name} illisible. Le flux a peut-être été interrompu.") from ex
 
+    def _payload(self, result):
+        if not isinstance(result, dict):
+            raise APIError(f"Réponse {self.name} inattendue.")
+        # Un échec de génération confirmé peut contenir des tokens facturés.
+        # Laisser le moteur les compter et clôturer le tour comme pour le SSE.
+        if result.get("error") and result.get("status") not in ("failed", "incomplete", "cancelled"):
+            raise self._error(result["error"])
+        return result
+
     def request(self, method: str, path: str, *, binary=False, **kwargs) -> Any:
         with self._connection(method, path, **kwargs) as resp:
             raw = resp.read()
             if binary:
                 return raw
-            result = resp.json()
-            if not isinstance(result, dict):
-                raise APIError(f"Réponse {self.name} inattendue.")
-            if result.get("error") and not result.get("status"):
-                raise self._error(result["error"])
-            return result
+            return self._payload(resp.json())
 
     def models(self) -> list[str]:
         ids = []
         cursor = None
+        seen = set()
         while True:
             result = self.request("GET", "models", params={"after": cursor} if cursor else None, timeout=18)
-            for entry in result.get("data", []):
+            if not isinstance(result.get("data"), list):
+                raise APIError(f"Catalogue {self.name} illisible.")
+            for entry in result["data"]:
                 if isinstance(entry, dict) and isinstance(entry.get("id"), str):
                     ids.append(entry["id"])
             if not result.get("has_more"):
                 break
             next_id = result.get("last_id") or (ids[-1] if ids else None)
-            if not next_id or next_id == cursor:
+            if not isinstance(next_id, str) or not next_id or next_id in seen:
                 raise APIError("Pagination du catalogue impossible.")
+            seen.add(next_id)
             cursor = next_id
         if not ids:
             raise APIError("Aucun modèle renvoyé pour ce projet.")
@@ -266,13 +274,12 @@ class ResponsesClient:
         if not body.get("stream"):
             return self.request("POST", "responses", json=body)
         with self._connection("POST", "responses", json=body) as resp:
-            if "application/json" in resp.headers.get("content-type", ""):
+            if "application/json" in resp.headers.get("content-type", "").lower():
                 resp.read()
-                result = resp.json()
-                if result.get("error"):
-                    raise self._error(result["error"])
-                return result
+                return self._payload(resp.json())
             for event in stream_events(resp.iter_lines()):
+                if not isinstance(event, dict):
+                    raise APIError(f"Événement {self.name} illisible.")
                 kind = event.get("type")
                 if kind in ("response.output_text.delta", "response.refusal.delta"):
                     delta(event.get("delta", ""))
@@ -284,7 +291,7 @@ class ResponsesClient:
                     "response.incomplete",
                     "response.cancelled",
                 ):
-                    return event["response"]
+                    return self._payload(event.get("response"))
         raise APIError("Flux interrompu avant confirmation. Réponse partielle non validée.")
 
 

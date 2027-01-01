@@ -84,22 +84,47 @@ def rates(model, inputs, tier="default", *, at=None):
 
 def measure(usage, model, *, tier="default", window="soonest", tools=None, at=None):
     raw = usage if isinstance(usage, dict) else {}
-    inputs = raw.get("input_tokens", raw.get("prompt_tokens", 0)) or 0
-    outputs = raw.get("output_tokens", raw.get("completion_tokens", 0)) or 0
-    detail = raw.get("input_tokens_details") or raw.get("prompt_tokens_details") or {}
-    cached = detail.get("cached_tokens", 0) or 0
-    writes = detail.get("cache_write_tokens_details") or {}
-    long_write = writes.get("ttl_12h_tokens", 0) or 0
-    write = detail.get("cache_write_tokens") or ((writes.get("ttl_30m_tokens", 0) or 0) + long_write)
+    missing = False
+    invalid_detail = False
+
+    def total(key, alias):
+        nonlocal missing
+        value = raw.get(key, raw.get(alias))
+        if type(value) is int and value >= 0:
+            return value
+        missing = True
+        return 0
+
+    def detail_count(detail, key):
+        nonlocal invalid_detail
+        if detail is None:
+            return 0
+        value = detail.get(key, 0) if isinstance(detail, dict) else None
+        if type(value) is int and value >= 0:
+            return value
+        invalid_detail = True
+        return 0
+
+    inputs = total("input_tokens", "prompt_tokens")
+    outputs = total("output_tokens", "completion_tokens")
+    detail = raw.get("input_tokens_details") or raw.get("prompt_tokens_details")
+    cached = detail_count(detail, "cached_tokens")
+    writes = detail.get("cache_write_tokens_details") if isinstance(detail, dict) else None
+    long_write = detail_count(writes, "ttl_12h_tokens")
+    write = detail_count(detail, "cache_write_tokens") or (
+        detail_count(writes, "ttl_30m_tokens") + long_write
+    )
     short_write = write - long_write
     ordinary = inputs - cached - write
-    reasoning = (raw.get("output_tokens_details") or raw.get("completion_tokens_details") or {}).get(
-        "reasoning_tokens", 0
-    ) or 0
-    web = ((tools or {}).get("web_search") or {}).get("num_requests", 0) or 0
+    reasoning = detail_count(
+        raw.get("output_tokens_details") or raw.get("completion_tokens_details"), "reasoning_tokens"
+    )
     deepseek = model_name(model) in DEEPSEEK_PEAK
-    if deepseek:
-        web = (raw.get("server_tool_use") or {}).get("tool_search", 0) or 0
+    web = (
+        detail_count(raw.get("server_tool_use"), "tool_search")
+        if deepseek
+        else detail_count(tools.get("web_search") if isinstance(tools, dict) else None, "num_requests")
+    )
     result = {
         "input": inputs,
         "cached": cached,
@@ -111,12 +136,13 @@ def measure(usage, model, *, tier="default", window="soonest", tools=None, at=No
         "web_calls": web,
         "nanousd": 0,
         "unpriced": 0,
-        "missing_usage": int(not raw or "input_tokens" not in raw and "prompt_tokens" not in raw),
+        "missing_usage": int(missing),
     }
     rate = rates(model, inputs, tier, at=at)
     if (
         rate is None
         or min(short_write, long_write, cached, ordinary, outputs) < 0
+        or invalid_detail
         or result["missing_usage"]
     ):
         result["unpriced"] = 1

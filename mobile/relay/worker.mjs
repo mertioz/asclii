@@ -22,31 +22,51 @@ export class Link extends DurableObject {
   fetch(request) {
     const role = new URL(request.url).pathname.slice(1);
     const other = role === "phone" ? "desktop" : "phone";
-    const active = name => this.ctx.getWebSockets(name).find(ws => ws.readyState === 1);
-    if (active(role)) return new Response(null, {status: 409});
+    // Une coupure réseau peut laisser une ancienne socket ouverte bien après
+    // le retour du même appareil authentifié. Toujours établir un nouveau TLS.
+    for (const old of this.ctx.getWebSockets(role)) {
+      if (old.readyState === 1) old.close(1000, "Reconnected");
+    }
+    let peer;
+    for (const candidate of this.ctx.getWebSockets(other)) {
+      if (candidate.readyState !== 1) continue;
+      if (candidate.deserializeAttachment()?.pair) candidate.close(1000, "Reset");
+      else peer = candidate;
+    }
     const [client, socket] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(socket, [role]);
-    const peer = active(other);
     if (peer) {
+      const pair = crypto.randomUUID();
+      socket.serializeAttachment({pair});
+      peer.serializeAttachment({pair});
       socket.send("ready");
       peer.send("ready");
     }
     return new Response(null, {status: 101, webSocket: client});
   }
 
+  // Les événements d’une liaison remplacée peuvent arriver en retard, même
+  // après hibernation. Ne transmettre ni trames ni fermeture à la suivante.
+  peer(ws) {
+    const pair = ws.deserializeAttachment()?.pair;
+    if (!pair) return;
+    return this.ctx.getWebSockets().find(p =>
+      p !== ws && p.readyState === 1 && p.deserializeAttachment()?.pair === pair);
+  }
+
   webSocketMessage(ws, message) {
+    if (ws.readyState !== 1) return;
     if (typeof message === "string" || message.byteLength > 65536) {
       ws.close(1008, "Protocol");
       return;
     }
-    const peer = this.ctx.getWebSockets().find(p => p !== ws && p.readyState === 1);
+    const peer = this.peer(ws);
     if (peer) peer.send(message);
     else ws.close(1000, "Offline");
   }
 
   webSocketClose(ws) {
-    for (const peer of this.ctx.getWebSockets())
-      if (peer !== ws && peer.readyState === 1) peer.close(1000, "Disconnected");
+    this.peer(ws)?.close(1000, "Disconnected");
   }
   webSocketError(ws) { this.webSocketClose(ws); }
 }

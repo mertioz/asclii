@@ -73,6 +73,9 @@ class MobileUI(UI):
     def begin_screen(self, host):
         pass
 
+    def busy(self, label, *, phase="tool"):
+        self.emit("working", text=self.clean(label), phase=phase)
+
     def emit(self, event, **fields):
         if event == "delta":
             self.partial += fields["text"]
@@ -88,6 +91,8 @@ class MobileUI(UI):
             self.link.send(
                 "working",
                 text=fields["text"],
+                phase=fields.get("phase", "tool"),
+                task=session.pending.get("continu", {}).get("id", ""),
                 id=session.id if session.revision else "",
                 deadline=session.pending.get("deadline", "") if session.pending.get("continu") else "",
             )
@@ -155,6 +160,7 @@ def state(app):
         "native_persistent": is_astra(s.model),
         "continu_eligible": cont.supported(s.model),
         "continu_task": bool(s.pending.get("continu")),
+        "task": s.pending.get("continu", {}).get("id", ""),
         "deadline": s.pending.get("deadline", "") if s.pending.get("continu") else "",
         "provider": app.client.name,
         "connected": bool(app.client.key),
@@ -171,6 +177,7 @@ def state(app):
         "background": p.bg,
         "motion": app.cfg.motion,
         "motif": app.cfg.motifs.get("home", "fleur"),
+        "motifs": dict(app.cfg.motifs),
         "draft": app.draft,
     }
 
@@ -240,6 +247,29 @@ def sync(app):
     if replaced or adjusted or changed:
         app.ui.link.send("state", **state(app))
     return replaced or adjusted
+
+
+def matches_view(app, request, text="", changed=False):
+    """Refuser une commande composée sur un autre fil ou sous d’autres autorisations."""
+    current = state(app)
+    if any(request.get(k, current[k]) != current[k] for k in ("id", "task")):
+        return False
+    # Une tâche de fond écrit une révision à chaque étape. Le contrôle
+    # reste valable si le téléphone vise toujours précisément cette tâche.
+    if (
+        current["task"]
+        and request.get("task") == current["task"]
+        and text.lower()
+        in (
+            "/cancel",
+            "/continu status",
+            "/continu pause",
+        )
+    ):
+        return True
+    return not changed and all(
+        request.get(k, current[k]) == current[k] for k in ("revision", "permission", "model", "effort")
+    )
 
 
 class MobileHost:
@@ -385,7 +415,11 @@ class MobileHost:
             if op == "control":
                 pending = self.app.s.pending
                 job = pending.get("continu")
-                if job and request.get("id") == self.app.s.id:
+                if (
+                    job
+                    and request.get("id") == self.app.s.id
+                    and request.get("task", job["id"]) == job["id"]
+                ):
                     action = request.get("action")
                     if action == "status":
                         self.app.ui.info(cont.describe(pending))
@@ -412,7 +446,9 @@ class MobileHost:
                 if not isinstance(sid, str) or len(sid) != 32 or not sid.isalnum():
                     raise Problem("Identifiant de discussion invalide.")
                 session = app.store.get(sid)
-                if session.archived or provider_for(session.model) != app.client.provider:
+                if session.archived or (
+                    not session.pending and provider_for(session.model) != app.client.provider
+                ):
                     ui.info("Le fil précédent reste accessible dans /sessions.")
                     return
                 app.switch_session(session)
@@ -420,7 +456,8 @@ class MobileHost:
                 history(app)
                 return
             if op == "older":
-                history(app, request["before"])
+                if not sync(app) and matches_view(app, request):
+                    history(app, request["before"])
                 return
             if op != "run" or not isinstance(request.get("text"), str):
                 raise Problem("Requête inconnue.")
@@ -429,11 +466,12 @@ class MobileHost:
                 return
             old = app.s
             previous_turns = len(old.turns)
-            if sync(app) and not text.startswith(
-                ("/resume ", "/new", "/sessions", "/permission", "/continu", "/cancel")
-            ):
+            changed = sync(app)
+            if not matches_view(app, request, text, changed):
+                # Le brouillon reste sur le téléphone. Aucun renvoi automatique.
+                link.send("rejected")
                 raise Problem(
-                    "Le fil ou le modèle a changé sur le PC. Vérifie-le avant de renvoyer ta demande."
+                    "Le fil ou les réglages ont changé sur le PC. Vérifie-les avant de renvoyer ta demande."
                 )
             if text in (
                 "/veille",

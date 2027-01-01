@@ -34,7 +34,7 @@ from ..models import (
     validate_effort,
 )
 from ..processes import shell_exe
-from ..provider import APIError, make_client
+from ..provider import APIError, make_client, usage_id
 from ..vercel import last_route, pass_balance, route_summary
 from . import command
 
@@ -711,9 +711,22 @@ def price_summary(counters):
 def key_usage(a, arg):
     active = a.client.usage_id
     totals, legacy = a.store.key_usage_index()
+    selected = arg.removeprefix("key").strip() or active
+    if active:
+        totals.setdefault(active, {})
+    # Une clé de secours jamais débitée existe déjà dans /keys list.
+    # Ne pas contacter le fournisseur pour afficher son compteur à zéro.
+    if arg == "keys" or (selected and selected not in totals):
+        for name, vault in a.store.vaults.items():
+            if arg != "keys" and not selected.startswith(name + "-"):
+                continue
+            try:
+                configured = vault.keys()
+                for token in configured:
+                    totals.setdefault(usage_id(name, token), {})
+            except (OSError, Problem, UnicodeError):
+                a.ui.warn(f"Coffre {PROVIDERS[name]} inaccessible. Seul l’historique local est disponible.")
     if arg == "keys":
-        if active:
-            totals.setdefault(active, {})
         rows = []
         for name, usage in sorted(totals.items()):
             rows.append(
@@ -735,10 +748,9 @@ def key_usage(a, arg):
         a.ui.info("Utilise /usage key suivi de l’identifiant local. Ne colle jamais de clé API.")
         return
 
-    selected = arg.removeprefix("key").strip() or active
     if not selected:
         raise Problem("Connecte un fournisseur ou sélectionne un identifiant dans /usage keys.")
-    if selected != active and selected not in totals:
+    if selected not in totals:
         raise Problem("Identifiant local inconnu. Consulte /usage keys, sans saisir de clé API.")
     provider = selected.split("-", 1)[0]
     old = legacy.get(provider)

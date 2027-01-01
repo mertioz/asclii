@@ -29,7 +29,10 @@ public final class MainActivity extends Activity implements Link.Listener {
     private Link link;
     private boolean running, online, busy, preview;
     private boolean nativePersistent, continuous, eligible, continuousTask;
-    private String deadline = "";
+    private String deadline = "", task = "", phase = "tool";
+    private JSONObject viewState = new JSONObject(), motifs = new JSONObject();
+    private String submitted = "";
+    private Dialog question;
     private String selected = "", homeArt = "fleur", transport = "", pc = "";
     private int mode;
     private JSONArray commands = new JSONArray();
@@ -239,10 +242,12 @@ public final class MainActivity extends Activity implements Link.Listener {
         boolean enabled = online && !busy;
         send.setBackground(shape(enabled && input.length() > 0 ? accent : 0xff5d535c, 30));
         for (View v : new View[] {send, plus, history, model, agent, effort}) v.setEnabled(enabled);
+        effort.setEnabled(enabled || (online && continuousTask));
         send.setAlpha(enabled ? 1f : .6f);
         bloom.setAlpha(preview || feed.getChildCount() == 0 ? 1f : .11f);
         if (!preview)
-            bloom.show(busy ? "cristal" : homeArt);
+            bloom.show(busy ? motifs.optString(phase, phase.equals("think") ? "saturne" :
+                phase.equals("speak") ? "onde" : "cristal") : homeArt);
     }
     void keyboard(EditText text) {
         text.requestFocus();
@@ -269,37 +274,60 @@ public final class MainActivity extends Activity implements Link.Listener {
             Toast.makeText(this, "Message trop long pour le téléphone", Toast.LENGTH_SHORT).show();
             return;
         }
-        input.setText("");
-        command(s);
+        if (command(s)) {
+            submitted = s;
+            input.setText("");
+        }
     }
-    void command(String s) {
+    boolean command(String s) {
         if (!online || busy)
-            return;
+            return false;
+        if (!send("run", "text", s, "id", selected, "task", task,
+                "revision", viewState.optLong("revision"), "model", viewState.optString("model"),
+                "effort", viewState.optString("effort"), "permission", viewState.optString("permission"))) {
+            reconnect();
+            return false;
+        }
         if (preview)
             bloom.performClick();
         idleAt = SystemClock.elapsedRealtime();
         hideKeyboard();
         busy = true;
+        phase = "tool";
         if (!s.startsWith("/") || s.startsWith("//"))
             line("user", s);
         progress.setText("En cours…");
         progress.setVisibility(View.VISIBLE);
         update();
-        send("run", "text", s);
+        return true;
     }
-    void send(String type, Object... fields) {
+    boolean send(String type, Object... fields) {
         if (link == null)
-            return;
+            return false;
         try {
             JSONObject obj = new JSONObject().put("type", type);
             for (int i = 0; i < fields.length; i += 2) obj.put(fields[i].toString(), fields[i + 1]);
-            link.send(obj);
+            return link.send(obj);
         } catch (JSONException ignored) {
+            return false;
         }
+    }
+    void restoreInput() {
+        if (!submitted.isEmpty() && input.length() == 0) {
+            input.setText(submitted);
+            input.setSelection(input.length());
+        }
+        submitted = "";
+    }
+    void endQuestion() {
+        if (question != null)
+            question.dismiss();
+        question = null;
     }
     void reconnect() {
         if (!running)
             return;
+        endQuestion();
         if (link != null)
             link.stop();
         online = false;
@@ -344,6 +372,7 @@ public final class MainActivity extends Activity implements Link.Listener {
     public void onStop() {
         running = false;
         main.removeCallbacksAndMessages(null);
+        endQuestion();
         if (link != null)
             link.stop();
         link = null;
@@ -361,9 +390,12 @@ public final class MainActivity extends Activity implements Link.Listener {
         main.post(() -> {
             if (source != link || !running)
                 return;
+            if (online && !message.equals("Reconnexion…") && !message.equals("Connexion impossible"))
+                return;
             status.setText(message);
             status.setTextColor(DIM);
             if (message.equals("Reconnexion…") || message.equals("Connexion impossible")) {
+                endQuestion();
                 online = false;
                 busy = false;
                 update();
@@ -381,6 +413,8 @@ public final class MainActivity extends Activity implements Link.Listener {
         });
     }
     void state(JSONObject obj) {
+        viewState = obj;
+        task = obj.optString("task");
         nativePersistent = obj.optBoolean("native_persistent");
         eligible = obj.optBoolean("continu_eligible");
         continuous = obj.optBoolean("continu");
@@ -388,7 +422,8 @@ public final class MainActivity extends Activity implements Link.Listener {
         deadline = obj.optString("deadline");
         String id = obj.optString("id");
         selected = id;
-        getPreferences(0).edit().putString("session", id).apply();
+        if (!obj.optString("type").equals("hello") || !id.isEmpty())
+            getPreferences(0).edit().putString("session", id).apply();
         String name = obj.optString("name");
         heading.setText(name.equals("Nouvelle session") ? "ASCLII" : name);
         String permission = obj.optString("permission", "ask");
@@ -406,9 +441,11 @@ public final class MainActivity extends Activity implements Link.Listener {
         accent = Color.parseColor(obj.optString("accent", "#ff788b"));
         root.setBackgroundColor(Color.parseColor(obj.optString("background", "#0a090d")));
         homeArt = obj.optString("motif", "fleur");
+        if (obj.optJSONObject("motifs") != null)
+            motifs = obj.optJSONObject("motifs");
         bloom.colors(obj.optJSONArray("ramp"), obj.optString("motion"));
         String draft = obj.optString("draft");
-        if (!draft.isEmpty()) {
+        if (!draft.isEmpty() && input.length() == 0) {
             input.setText(draft);
             input.setSelection(input.length());
             keyboard(input);
@@ -429,7 +466,7 @@ public final class MainActivity extends Activity implements Link.Listener {
                 commands = o.optJSONArray("commands");
                 String resume = o.optString("recover");
                 if (resume.isEmpty())
-                    resume = selected;
+                    resume = getPreferences(0).getString("session", selected);
                 feed.removeAllViews();
                 stream = null;
                 state(o);
@@ -440,9 +477,11 @@ public final class MainActivity extends Activity implements Link.Listener {
                     update();
                 } else if (!resume.isEmpty()) {
                     selected = resume;
+                    getPreferences(0).edit().putString("session", selected).apply();
                     busy = true;
                     update();
-                    send("reopen", "id", resume);
+                    if (!send("reopen", "id", resume))
+                        reconnect();
                 }
                 break;
             case "state":
@@ -450,6 +489,9 @@ public final class MainActivity extends Activity implements Link.Listener {
                 break;
             case "history":
                 loadHistory(o);
+                break;
+            case "rejected":
+                restoreInput();
                 break;
             case "working":
                 if (!o.optString("id").isEmpty()) {
@@ -459,17 +501,20 @@ public final class MainActivity extends Activity implements Link.Listener {
                 progress.setVisibility(View.VISIBLE);
                 if (!o.optString("deadline").isEmpty()) {
                     continuousTask = true;
+                    task = o.optString("task");
                     deadline = o.optString("deadline");
                 }
                 progress.setText(continuousTask ? "Ⅱ   Continu · " + text : text);
-                bloom.show("saturne");
+                phase = o.optString("phase", "think");
+                update();
                 break;
             case "preview":
                 progress.setText(text);
                 break;
             case "delta":
                 if (stream == null) {
-                    bloom.show("onde");
+                    phase = "speak";
+                    update();
                     stream = message("answer", "");
                     feed.addView(stream);
                 }
@@ -490,8 +535,8 @@ public final class MainActivity extends Activity implements Link.Listener {
             case "table":
                 JSONArray rows = o.optJSONArray("rows");
                 StringBuilder table = new StringBuilder();
-                for (int i = 0; rows != null && i < rows.length(); i++) {
-                    JSONArray row = rows.optJSONArray(i);
+                for (int i = -1; rows != null && i < rows.length(); i++) {
+                    JSONArray row = i == -1 ? o.optJSONArray("headers") : rows.optJSONArray(i);
                     if (row == null)
                         continue;
                     for (int j = 0; j < row.length(); j++)
@@ -504,12 +549,18 @@ public final class MainActivity extends Activity implements Link.Listener {
                 saveArchive(o.optString("name"), o.optString("payload"));
                 break;
             case "prompt":
+                endQuestion();
+                if (sheet != null)
+                    sheet.dismiss();
                 reply(o);
+                question = sheet;
                 break;
             case "demo":
                 demo();
                 break;
             case "ready":
+                endQuestion();
+                submitted = "";
                 busy = false;
                 stream = null;
                 progress.setVisibility(View.GONE);
@@ -564,7 +615,9 @@ public final class MainActivity extends Activity implements Link.Listener {
                 if (!busy && online) {
                     busy = true;
                     update();
-                    send("older", "before", before);
+                    if (!send("older", "before", before, "id", selected,
+                            "revision", viewState.optLong("revision")))
+                        reconnect();
                 }
             });
             feed.addView(more, index++, lp(MATCH, 50, 0));
@@ -589,7 +642,7 @@ public final class MainActivity extends Activity implements Link.Listener {
                     {"Annuler", "Arrêter cette tâche"}},
                 "", i -> {
                     if (i >= 0 && busy && continuousTask)
-                        send("control", "id", selected, "action",
+                        send("control", "id", selected, "task", task, "action",
                             new String[] {"status", "pause", "cancel"}[i]);
                 });
             return;
@@ -737,7 +790,11 @@ public final class MainActivity extends Activity implements Link.Listener {
 
     void reply(JSONObject o) {
         String nonce = o.optString("nonce"), kind = o.optString("mode"), title = o.optString("title");
-        Consumer<String> result = value -> send("reply", "nonce", nonce, "value", value);
+        Link source = link;
+        Consumer<String> result = value -> {
+            if (source == link && online && !send("reply", "nonce", nonce, "value", value))
+                reconnect();
+        };
         if ("pick".equals(kind)) {
             JSONArray data = o.optJSONArray("items");
             String[][] rows = new String[data.length()][2];

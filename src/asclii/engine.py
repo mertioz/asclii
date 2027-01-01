@@ -505,6 +505,7 @@ class Engine:
             with cont.lease(self.store.home, job), self.store.connection():
                 if self.store.get(s.id).revision != s.revision:
                     raise Problem("Le tour a changé dans un autre terminal. Recharge-le avec /resume.")
+                self.box.before_action = lambda: cont.checkpoint(self.store.home, job)
                 try:
                     return self._run(s, detach=False)
                 except cont.Cancelled as exc:
@@ -516,6 +517,8 @@ class Engine:
                         job["notice"] = clip(redact(str(exc), self.client.key), 500)
                         self.store.save(s)
                     raise
+                finally:
+                    self.box.before_action = None
         with self.store.connection():
             return self._run(s, detach=detach)
 
@@ -609,7 +612,11 @@ class Engine:
                             continue
                         if err.status in (400, 401, 402, 403, 404, 409, 413, 422, 429):
                             p["stage"] = "send"
-                            if not p["count"] and not p.get("continu"):
+                            if err.key_rejected and err.status in (402, 429):
+                                self.ui.warn(
+                                    "Tour conservé. Ajoute une clé avec /keys add ou attends le retour du quota, puis /continue."
+                                )
+                            elif not p["count"] and not p.get("continu"):
                                 s.pending = {}
                             self.store.save(s)
                         raise
@@ -920,6 +927,10 @@ class Engine:
                 self.ui.tool_result(clip(result, 2000))
                 p["steps"][-1] += " · " + result.partition("\n")[0]
             return result
+        except cont.StopRequested:
+            # L’arrêt est arrivé avant le début de l’action, pendant une confirmation.
+            p.pop("inflight", None)
+            raise
         except (Problem, ValueError, OSError, subprocess.SubprocessError, httpx.HTTPError) as err:
             msg = clip(redact(safe_text(str(err)), self.client.key), 1200)
             self.ui.warn(msg)

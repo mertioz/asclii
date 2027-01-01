@@ -123,7 +123,11 @@ def signal(home, job, action):
     atomic_write(target, action.encode("ascii"))
 
 
-class Cancelled(Problem):
+class StopRequested(Problem):
+    pass
+
+
+class Cancelled(StopRequested):
     pass
 
 
@@ -137,9 +141,9 @@ def checkpoint(home, job, *, deadline=True):
         raise Cancelled("Tâche continue annulée.")
     if action == "pause":
         target.unlink(missing_ok=True)
-        raise Problem("Tâche suspendue. /continue pour reprendre.")
+        raise StopRequested("Tâche suspendue. /continue pour reprendre.")
     if deadline and time.time() >= job["until"]:
-        raise Problem(
+        raise StopRequested(
             "Échéance de 24 h atteinte. /continu renew puis /continue pour reprendre, ou /cancel."
         )
 
@@ -210,7 +214,6 @@ def review(p, answer, ui):
     recent = job.setdefault("recent", [])
     repeated = sig in recent
     recent.append(sig)
-    del recent[:-3]
     p.pop("response", None)
     p.update(stage="send", interim=[])
     if repeated or len(recent) >= 4:

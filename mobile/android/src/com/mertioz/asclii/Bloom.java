@@ -25,14 +25,26 @@ final class Bloom extends View {
         super(c);
         ink.setStrokeCap(Paint.Cap.ROUND);
         for (int i = 0; i < 31; i++) dots[i] = new float[256];
-        try (InputStream is = c.getAssets().open("ramp")) {
-            String[] colors =
-                new String(is.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split(" ");
+        try {
+            String[] colors = new String(asset("ramp"), java.nio.charset.StandardCharsets.UTF_8).split(" ");
             for (int i = 0; i < 31; i++) ramp[i] = Color.parseColor(colors[i]);
         } catch (IOException e) {
             Arrays.fill(ramp, 0xffe34354);
         }
         show("fleur");
+    }
+
+    // InputStream.readAllBytes n’existe qu’à partir d’Android 13.
+    private byte[] asset(String name) throws IOException {
+        try (InputStream input = getContext().getAssets().open(name)) {
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                return input.readAllBytes();
+            ByteArrayOutputStream data = new ByteArrayOutputStream(input.available());
+            byte[] chunk = new byte[16384];
+            int n;
+            while ((n = input.read(chunk)) != -1) data.write(chunk, 0, n);
+            return data.toByteArray();
+        }
     }
 
     void colors(JSONArray colors, String speed) {
@@ -48,8 +60,8 @@ final class Bloom extends View {
             return;
         if (!name.matches("fleur|papillon|atome|onde|saturne|helice|infini|cristal|noeud|veille"))
             return;
-        try (InputStream input = getContext().getAssets().open(name)) {
-            cells = input.readAllBytes();
+        try {
+            cells = asset(name);
             epoch = SystemClock.uptimeMillis();
             scene = name;
             invalidate();

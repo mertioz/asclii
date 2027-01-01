@@ -331,3 +331,37 @@ def test_changes_propagate_between_terminal_and_mobile(env, monkeypatch):
     app.execute("/keys list")
     assert not app.client.key and not app.client.backups
     app.close()
+
+
+@pytest.mark.parametrize("status", [402, 429])
+def test_add_backup_after_first_key_exhausted(create, env, monkeypatch, status):
+    a = create("deepseek", 1)
+    env.replies.append(httpx.Response(status))
+    with pytest.raises(Problem):
+        a.ask("Conserve cette consigne")
+    saved = env.store.get(a.s.id)
+    assert saved.pending["stage"] == "send" and not saved.usage["requests"]
+    a.switch_session(saved)
+    monkeypatch.setattr(a.ui, "ask", lambda *args, **kwargs: TOKENS[1])
+    env.replies.extend([{"data": [{"id": FLASH}]}, httpx.Response(status), OK])
+    a.execute("/keys add session")
+    assert a.execute("/continue") == "Réponse"
+    assert auth(posts(env)) == [TOKENS[0], TOKENS[0], TOKENS[1]]
+    assert len({r.content for r in posts(env)}) == 1
+    assert a.s.usage["requests"] == 1 and not a.s.pending
+
+
+def test_usage_lists_unused_backups_across_providers(create, env):
+    from asclii.provider import usage_id
+
+    app = create("deepseek", 3)
+    env.store.vaults["openai"].edit([TOKENS[3]], temporary=True)
+    app.execute("/usage keys")
+    app.execute("/usage key " + usage_id("openai", TOKENS[3]))
+    app.execute("/usage key " + usage_id("deepseek", TOKENS[1]))
+    text = app.ui.console.file.getvalue()
+    assert all(usage_id("deepseek", token) in text for token in TOKENS[:3])
+    assert usage_id("openai", TOKENS[3]) in text
+    assert text.count("Aucun appel attribué") == 2
+    assert not any(token in text for token in TOKENS)
+    assert not env.requests

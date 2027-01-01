@@ -207,3 +207,41 @@ def test_deadline_failure(env):
     with pytest.raises(Problem, match="Délai Persistent expiré"):
         env.engine.start(env.s, "Test")
     assert not env.s.pending
+
+
+def test_failed_json_response_preserves_usage_and_ends_turn(env):
+    env.replies.append(
+        {
+            "status": "failed",
+            "error": {"code": "server_error", "message": "Calcul interrompu"},
+            "usage": {"input_tokens": 23, "output_tokens": 7},
+        }
+    )
+    with pytest.raises(APIError, match="Calcul interrompu"):
+        env.engine.start(env.s, "Test")
+    saved = env.store.get(env.s.id)
+    assert not saved.pending and len(env.requests) == 1
+    assert saved.usage["requests"] == 1 and saved.usage_by_key[env.client.usage_id]["input"] == 23
+
+
+@pytest.mark.parametrize(
+    ("mime", "data"),
+    [
+        ("application/json", "[]"),
+        ("text/event-stream", "data: null\n\n"),
+        ("text/event-stream", 'data: {"type":"response.completed"}\n\n'),
+        ("text/event-stream", 'data: {"type":"response.completed","response":null}\n\n'),
+    ],
+)
+def test_invalid_stream_never_confirms_or_replays(env, mime, data):
+    env.replies.append(httpx.Response(200, headers={"content-type": mime}, text=data))
+    with pytest.raises(APIError):
+        env.engine.start(env.s, "Test")
+    assert len(env.requests) == 1 and env.s.pending["stage"] == "submitting"
+
+
+def test_repeating_catalog_page_cycle_stops(env):
+    env.replies.extend({"data": [{"id": name}], "has_more": True} for name in ("a", "b", "a"))
+    with pytest.raises(APIError, match="Pagination"):
+        env.client.models()
+    assert len(env.requests) == 3

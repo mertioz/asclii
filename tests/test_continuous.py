@@ -345,3 +345,50 @@ def test_switch_key_during_review(app, env):
     assert len(env.requests) == 3 and env.requests[1].content == env.requests[2].content
     assert [r.headers["authorization"] for r in env.requests] == ["Bearer " + k for k in (keys[0], *keys)]
     assert len(app.s.usage_by_key) == 2
+
+
+def test_review_stops_after_four_different_unverified_answers(app, env):
+    env.replies.extend(result(f"Brouillon {i}") for i in range(4))
+    env.replies.append(result("CONTINU_OK\nTerminé"))
+    with pytest.raises(Problem, match="sans progrès"):
+        app.execute("/continu vérifie")
+    assert len(env.requests) == 4 and not app.s.turns
+    assert app.execute("/continue") == "Terminé"
+
+
+@pytest.mark.parametrize("event", ["pause", "cancel", "expiry"])
+def test_continuous_guard_after_approval(app, env, monkeypatch, event):
+    """Une autorisation tardive ne déclenche pas d’action après l’ordre d’arrêt."""
+    app.permission = "ask"
+    env.replies.extend(
+        [
+            result("", tool("write_file", "1", path="test.txt", content="approuvé")),
+            result("Travail"),
+            result("CONTINU_OK\nTerminé"),
+        ]
+    )
+
+    def late(_):
+        job = app.s.pending["continu"]
+        if event == "expiry":
+            job["until"] = time.time() - 1
+        else:
+            cont.signal(env.home, job, event)
+        return True
+
+    monkeypatch.setattr(app.ui, "confirm", late)
+    with pytest.raises(Problem, match="suspendue|annulée|24 h"):
+        app.execute("/continu écris")
+    assert not (env.root / "test.txt").exists()
+    assert len(env.requests) == 1
+    if event == "cancel":
+        assert app.s.turns[-1]["continu"]["phase"] == "cancelled"
+        return
+    assert app.s.pending["stage"] == "tools" and "inflight" not in app.s.pending
+    if event == "expiry":
+        app.execute("/continu renew")
+    approvals = []
+    monkeypatch.setattr(app.ui, "confirm", lambda text: approvals.append(text) or True)
+    assert app.execute("/continue") == "Terminé"
+    assert len(approvals) == 1 and len(app.s.turns[-1]["changes"]) == 1
+    assert env.ws.read("test.txt") == "approuvé"
