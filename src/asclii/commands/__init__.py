@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..common import Problem
+from ..extensions import Program
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,10 @@ class Registry:
         ]
         pinned = {self.canonical(k) for k in priority}
         ordered = [*priority, *sorted(k for k in self.commands if k not in pinned)]
-        extra = dict.fromkeys(app.ext.commands, "Commande du projet")
+        extra = {
+            k: "Plugin · " + v.folder.name if isinstance(v, Program) else "Commande Markdown"
+            for k, v in app.ext.commands.items()
+        }
         extra.update(dict.fromkeys(app.cfg.presets, "Préréglage"))
         entries = [(key, self.lookup[key].help) for key in ordered]
         # Une seule ligne par action, même quand son alias correspond au filtre.
@@ -96,6 +100,11 @@ class Registry:
             return item.fn(app, args, key)
         if key in app.cfg.presets:
             return app.run_preset(key, args)
+        if isinstance(app.ext.commands.get(key), Program):
+            box = app.toolbox("code")
+            result = box.run_plugin(key, args)
+            app.ui.tool_result(result)
+            return result
         if key in app.ext.commands:
             return app.ask(app.ext.custom(key, args))
         swapped = [key[:i] + key[i + 1] + key[i] + key[i + 2 :] for i in range(len(key) - 1)]

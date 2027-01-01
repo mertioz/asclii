@@ -1,5 +1,52 @@
 # Personnaliser ASCLII
 
+## Installer un plugin avec l’IA
+
+Tape `/plugins add` puis donne la source ou décris ce que tu veux obtenir. Le modèle actif travaille sur une copie locale du fichier ou du dossier. Il peut aussi utiliser le shell pour récupérer une URL ou décompresser une archive. Pour un plugin conçu pour un autre logiciel, il adapte les fonctionnalités au terminal. Le résultat dépend des outils, des dépendances et des services disponibles.
+
+**L’option `--i` permet de préciser les consignes d’installation.** Écris-les en dernier. Sans cette option, le modèle choisit la méthode. Le rappel visible pendant la saisie ne fait pas partie de la commande envoyée.
+
+```text
+/plugins add ~/Téléchargements/outil.zip
+/plugins add "mon dossier/outil" --i Installe les dépendances dans le plugin et expose /bilan
+/plugins add https://example.org/outil.zip --i Utilise la version Linux
+/plugins add Crée une commande /lignes qui compte les lignes du fichier indiqué
+/plugins update lignes --i Ignore les lignes vides
+/plugins disable lignes
+/plugins enable lignes
+/plugins
+```
+
+Remplace l’URL d’exemple et le nom du plugin par les tiens. Tu peux aussi sélectionner un fichier avec `@` ou joindre un texte avec `/mention`. `/plugins` affiche le modèle, le dossier d’installation et les plugins actifs. Les autres terminaux ouverts peuvent les charger avec `/reload`.
+
+Le modèle doit prendre en charge les outils. Les appels utilisent la clé, les limites et le budget de la session. Les modifications et les commandes exécutables suivent `/permission`. Pendant une pause, `/continue` reprend le brouillon. Une fois installé, le plugin reste dans les données du compte et s’applique à tous les projets. `/undo` ne le désinstalle pas. Utilise `/plugins disable nom` pour le désactiver.
+
+## Commandes exécutables
+
+Un plugin peut associer les fichiers Markdown décrits plus bas à des programmes locaux. Pour créer la commande `/saluer`, place ces deux fichiers dans le même dossier de plugin.
+
+**asclii.json**
+
+```json
+{
+  "commands": {
+    "saluer": ["python3", "$PLUGIN_DIR/saluer.py", "$ARGUMENTS"]
+  }
+}
+```
+
+**saluer.py**
+
+```python
+import sys
+
+print("Bonjour " + sys.argv[1])
+```
+
+Sur un PC disposant de `python3`, `/saluer Marie Dupont` affiche `Bonjour Marie Dupont` sans appel IA. Le modèle peut aussi utiliser ce programme avec son outil `run_plugin` lorsqu’il a les droits d’exécution.
+
+Chaque tableau contient le programme puis ses arguments. Le processus démarre dans le projet courant. ASCLII remplace `$PLUGIN_DIR` par le dossier installé et transmet `$ARGUMENTS` en un seul argument, espaces compris. Les commandes Markdown des plugins peuvent elles aussi référencer `$PLUGIN_DIR`.
+
 ## Dans un projet
 
 ASCLII peut lire les répertoires `.asclii` et `.agents` situés à la racine du dossier actif. Les noms utilisent des lettres minuscules, des chiffres, des tirets, des points ou des traits de soulignement. Après un changement, lance `/reload`.
@@ -24,9 +71,9 @@ mon-projet/
 
 ## Pour tous les projets
 
-Le dossier utilisateur par défaut se trouve dans `$env:LOCALAPPDATA\asclii`. `/doctor` affiche le chemin utilisé. Il contient `config.json` et, selon l’utilisation, `agents`, `commands`, `skills`, `plugins`, `memory`, `models` et `shares`.
+Le dossier utilisateur par défaut est `~/.local/share/asclii` sous Linux et `$env:LOCALAPPDATA\asclii` sous Windows. `/doctor` affiche le chemin utilisé. Il contient `config.json` et, selon l’utilisation, `agents`, `commands`, `skills`, `plugins`, `memory`, `models` et `shares`.
 
-Un plugin local est un dossier `plugins/nom` contenant les mêmes sous-dossiers Markdown. `/plugins` indique les extensions détectées. Active-les avec `/plugins enable nom` et désactive-les avec `/plugins disable nom`. Les noms intégrés restent prioritaires.
+Un plugin local est un dossier `plugins/nom` contenant les mêmes sous-dossiers Markdown ou un fichier `asclii.json` et ses programmes. `/plugins` indique les extensions détectées. Active-les avec `/plugins enable nom` et désactive-les avec `/plugins disable nom`. Les noms intégrés restent prioritaires.
 
 ```text
 /presets add bilan /status

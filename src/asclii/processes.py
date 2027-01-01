@@ -90,8 +90,8 @@ def stop_tree(proc: subprocess.Popen, force=False):
 
 
 class Job:
-    def __init__(self, cmd: str, cwd: Path, timeout: int):
-        self.command = cmd
+    def __init__(self, cmd: str | list[str], cwd: Path, timeout: int):
+        self.command = cmd if isinstance(cmd, str) else subprocess.list2cmdline(cmd)
         self.cwd = cwd
         self.started = time.monotonic()
         self.timeout = timeout
@@ -99,7 +99,7 @@ class Job:
         self.text = ""
         self.total = 0
         self.process = subprocess.Popen(
-            shell_args(cmd),
+            shell_args(cmd) if isinstance(cmd, str) else cmd,
             cwd=cwd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -170,7 +170,9 @@ class Jobs:
         self.jobs: dict[int, Job] = {}
         self.enabled = True
 
-    def start(self, cmd: str, cwd: Path, timeout: int, *, background=False, preview=None) -> str:
+    def start(
+        self, cmd: str | list[str], cwd: Path, timeout: int, *, background=False, preview=None
+    ) -> str:
         if background and not self.enabled:
             raise Problem("Tâches en arrière-plan désactivées. /daemon start")
         if len([j for j in self.jobs.values() if j.process.poll() is None]) >= 8:

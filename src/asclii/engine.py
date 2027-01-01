@@ -35,6 +35,7 @@ from .keyroute import KeyRoute
 from .meter import WINDOWS, guard, model_name
 from .models import efforts, model_info, normalize, provider_for, validate_effort
 from .permissions import ApprovalExpired
+from .plugins import GUIDE, discard
 from .processes import shell_exe
 from .provider import BUSY, APIError, ResponsesClient, output_text, required_id, response_body
 from .results import attachment_excerpt, record_round, reduce_result, saved_page, stuck
@@ -56,6 +57,8 @@ MUTATIONS = {
     "start_process",
     "stop_process",
     "mcp_call",
+    "install_plugin",
+    "run_plugin",
     "delegate",
 }
 
@@ -78,7 +81,7 @@ def finish_turn(s: Session, answer: str, store: Store, *, interrupted=False):
         "user": p["user"],
         "assistant": answer,
         "steps": p["steps"],
-        "changes": p["changes"],
+        "changes": [] if p.get("plugin") else p["changes"],
         "agent": p["agent"],
         "model": p["model"],
         "date": timestamp(),
@@ -109,18 +112,26 @@ def finish_turn(s: Session, answer: str, store: Store, *, interrupted=False):
         s.savings.update(
             profile="eco" if p["policy"]["economy"] else "balanced", light=p.get("light", False)
         )
+    if draft := p.get("plugin"):
+        turn["plugin"] = draft.get("installed", "")
     s.turns.append(turn)
     s.undone.clear()
     if s.name == "Nouvelle session":
         s.name = " ".join(p["user"].split())[:60] or "Session " + s.short
     s.pending = {}
     store.save(s)
+    discard(store.home, p.get("plugin"))
 
 
 def abandon(s: Session, store: Store, reason: str):
     if not s.pending:
         return
-    if s.pending.get("steps") or s.pending.get("changes") or s.pending.get("continu"):
+    if (
+        s.pending.get("plugin")
+        or s.pending.get("steps")
+        or s.pending.get("changes")
+        or s.pending.get("continu")
+    ):
         finish_turn(s, f"[{reason}]", store, interrupted=True)
     else:
         s.pending = {}
@@ -169,9 +180,20 @@ class Engine:
         sections = [
             BASE,
             "Système · " + ("Windows / PowerShell" if os.name == "nt" else shell_exe()),
-            "Répertoire du projet · " + s.cwd,
+            "Répertoire de travail · " + str(self.ws.root)
+            if self.box.plugin
+            else "Répertoire du projet · " + s.cwd,
             "Rôle · " + self.ext.agents[agent][1],
         ]
+        if self.box.plugin:
+            sections.append(GUIDE)
+            if source := self.box.plugin.get("source"):
+                sections.append(
+                    "La source " + source + " est déjà copiée dans le brouillon. Travaille sur cette copie."
+                )
+            if name := self.box.plugin["update"]:
+                sections.append("Mets à jour la copie existante. Conserve le nom " + name + ".")
+            return redact("\n\n".join(sections), self.client.key)
         if not self.box.can_write:
             sections.append("Lecture seule. Ne prétends pas pouvoir modifier ou exécuter des commandes.")
         if s.goal and s.goal_status == "active" and s.goal.strip() != question.strip():
@@ -458,6 +480,7 @@ class Engine:
             self.ui.warn("Demande volumineuse. Vérifie le poids des prochaines demandes avec /context.")
         s.pending = {
             "stage": "send",
+            **({"plugin": self.box.plugin} if self.box.plugin else {}),
             "account": account_signature(self.client),
             "model": s.model,
             "agent": agent,
@@ -772,6 +795,8 @@ class Engine:
                     return None
                 if p["continu"]["phase"] == "blocked":
                     self.ui.warn("Continu · obstacle signalé par le modèle.")
+            if p.get("plugin") and not p["plugin"].get("installed"):
+                answer += "\n\nASCLII · Aucun plugin installé pendant ce tour."
             finish_turn(s, answer, self.store)
             self.ui.responding()
             self.ui.answer(answer)
@@ -923,7 +948,7 @@ class Engine:
             result = self.box.invoke(name, args, commit)
             if name == "delegate":
                 p["delegations"][task_id] = result
-            if name in ("run_shell", "start_process", "process_output"):
+            if name in ("run_shell", "start_process", "process_output", "run_plugin"):
                 self.ui.tool_result(clip(result, 2000))
                 p["steps"][-1] += " · " + result.partition("\n")[0]
             return result

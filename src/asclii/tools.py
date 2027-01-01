@@ -6,11 +6,13 @@ import json
 from collections.abc import Callable
 
 from .common import Problem, clip, fingerprint, json_string, redact, safe_text
+from .extensions import Program
 from .permissions import automatic
+from .plugins import install
 from .workspace import Workspace, _raw, _text
 
 
-def spec(name: str, description: str, **args) -> dict:
+def spec(name: str, description: str, /, **args) -> dict:
     props = {}
     for key, value in args.items():
         type_name, help_text = value.split(" ", 1)
@@ -143,6 +145,8 @@ class Toolbox:
         writable=True,
         delegate=None,
         secret="",
+        extensions=None,
+        plugin=None,
     ):
         self.ws = ws
         self.ui = ui
@@ -156,9 +160,31 @@ class Toolbox:
         self.secret = secret
         self.denied = None
         self.observed = {}
+        self.extensions = extensions
+        self.plugin = plugin
+        self.programs = {
+            k: v for k, v in (extensions.commands if extensions else {}).items() if isinstance(v, Program)
+        }
         self.specs = [*READ, PLAN]
         if self.can_write:
             self.specs.extend(WRITE)
+            if plugin:
+                self.specs.append(
+                    spec(
+                        "install_plugin",
+                        "Install and enable the finished draft.",
+                        name="string Plugin name, e.g. stats",
+                    )
+                )
+            elif self.programs:
+                self.specs.append(
+                    spec(
+                        "run_plugin",
+                        "Run an installed plugin in the project.",
+                        command="string Command name: " + ", ".join(sorted(self.programs)),
+                        arguments="string Text after the command",
+                    )
+                )
             if servers:
                 self.specs.extend(MCP_TOOLS)
             if delegate:
@@ -204,8 +230,30 @@ class Toolbox:
             raise
         return clip(redact(safe_text(result), self.secret), 180000)
 
+    def run_plugin(self, command, arguments, force=False):
+        if command not in self.programs:
+            raise Problem("Commande de plugin indisponible.")
+        argv = self.programs[command].arguments(arguments)
+        self.authorize("shell", f"Exécuter /{command} ?\n" + json_string(argv), force=force)
+        self.ui.busy("Plugin · " + command)
+        try:
+            return self.jobs.start(argv, self.ws.root, self.config.shell_timeout)
+        finally:
+            self.ui.stop_busy()
+
     def _invoke(self, name, a, commit, force):
         ws = self.ws
+        if self.plugin and self.plugin.get("installed") and name != "update_plan":
+            raise Problem("Plugin déjà installé · " + self.plugin["installed"])
+        if name == "install_plugin":
+            self.authorize("file", "Installer et activer le plugin " + a["name"] + " ?", force=force)
+            result = install(
+                self.extensions.home, self.extensions.root, self.config, self.plugin, a["name"]
+            )
+            self.ui.ok(result)
+            return result
+        if name == "run_plugin":
+            return self.run_plugin(a["command"], a["arguments"], force)
         if name == "list_files":
             return "\n".join(ws.files(a["folder"], a["pattern"], 700)) or "Aucun fichier."
         if name == "read_file":
@@ -324,11 +372,13 @@ def action_label(name, args):
         "stop_process": "Arrêt",
         "mcp_tools": "Outils MCP",
         "mcp_call": "MCP",
+        "install_plugin": "Installation du plugin",
+        "run_plugin": "Plugin",
     }.get(name, name)
     detail = next(
         (
             str(args[k])
-            for k in ("path", "query", "agent", "command", "pid", "tool", "target", "pattern")
+            for k in ("path", "query", "agent", "command", "pid", "tool", "target", "pattern", "name")
             if k in args
         ),
         "",

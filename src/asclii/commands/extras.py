@@ -5,7 +5,9 @@ import re
 from collections import defaultdict
 
 from ..common import Problem, identifier, json_string, load_json, redact, split_first, write_json
-from ..extensions import MCP, Extensions, parse_mcp
+from ..extensions import MCP, Program, parse_mcp
+from ..plugins import activate, build
+from ..updates import _lock
 from . import command
 
 GROUP = "Extensions"
@@ -38,7 +40,11 @@ def help_command(a, arg, key):
             groups[item.group].append(("/" + name, item.help))
     for k in a.ext.commands:
         if term in k:
-            groups["Projet · Markdown"].append(("/" + k, "Commande du projet"))
+            entry = a.ext.commands[k]
+            if isinstance(entry, Program):
+                groups[GROUP].append(("/" + k, "Plugin · " + entry.folder.name))
+            else:
+                groups["Projet · Markdown"].append(("/" + k, "Commande Markdown"))
     for k in a.cfg.presets:
         if term in k:
             groups["Préréglages"].append(("/" + k, "Préréglage utilisateur"))
@@ -151,29 +157,44 @@ def skills(a, arg, key):
         return a.ask(task)
 
 
-@command("plugins", GROUP, "Gérer les extensions Markdown locales", "", "[enable nom | disable nom]")
+@command(
+    "plugins",
+    GROUP,
+    "Créer ou adapter un plugin avec le modèle actif et gérer les extensions",
+    "",
+    "[add source ou demande [--i consignes] | update nom [--i consignes] | list | enable nom | disable nom]",
+)
 def plugins(a, arg, key):
     op, name = split_first(arg)
+    if op in ("add", "install", "create"):
+        return build(a, name)
+    if op == "update":
+        name, _, request = name.partition(" ")
+        if not name:
+            raise Problem("Utilise /plugins update nom [--i consignes].")
+        return build(a, request, name)
     if op in ("enable", "disable"):
+        a.idle()
         if name not in a.ext.plugins:
             raise Problem("Extension inconnue.")
-        enabled = set(a.cfg.enabled_plugins)
-        if op == "enable":
-            enabled.add(name)
-        else:
-            enabled.discard(name)
-        a.cfg.enabled_plugins = sorted(enabled)
-        a.configure()
-        a.ext = Extensions(a.store.home, a.ws.root, a.cfg)
-    if not a.ext.plugins:
-        a.ui.info(
-            f"Dossier des extensions · {a.store.home / 'plugins'}\\nom\\ avec commands, skills ou agents."
-        )
-    else:
+        with _lock(a.store.home / "plugins.lock"):
+            a.ext = activate(a.store.home, a.ws.root, a.cfg, name, op == "enable")
+        if a.s.agent not in a.ext.agents:
+            a.s.agent = "code"
+        a.ui.refresh()
+    elif op not in ("", "list"):
+        raise Problem("Utilise /plugins add, update, list, enable ou disable.")
+    if a.ext.plugins:
         a.ui.table(
             ("Extension", "État"),
-            [(p, "active" if p in a.cfg.enabled_plugins else "inactive") for p in a.ext.plugins],
+            [
+                (p, a.ext.errors.get(p) or ("active" if p in a.cfg.enabled_plugins else "inactive"))
+                for p in a.ext.plugins
+            ],
         )
+    a.ui.info(f"Modèle · {a.s.model} · {a.store.home / 'plugins'}")
+    a.ui.info("/plugins add <source ou demande> [--i consignes d’installation]")
+    a.ui.info("Optionnel · /plugins add mon-plugin.zip --i Utilise Python et nomme la commande /bilan")
 
 
 @command(

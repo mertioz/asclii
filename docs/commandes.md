@@ -146,7 +146,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/hooks [add before\|after commande \| enable \| disable \| remove événement]` | Configurer les commandes shell avant ou après un tour | — |
 | `/mcp [add nom cible \| connect nom \| login nom VARIABLE \| tools \| call nom outil {…} \| disconnect nom \| remove nom]` | Gérer des serveurs MCP stdio ou HTTPS | — |
 | `/memory [add texte \| remove n \| on \| off \| clear]` | Gérer les notes locales de ce projet | — |
-| `/plugins [enable nom \| disable nom]` | Gérer les extensions Markdown locales | — |
+| `/plugins [add source ou demande [--i consignes] \| update nom [--i consignes] \| list \| enable nom \| disable nom]` | Créer ou adapter un plugin avec le modèle actif et gérer les extensions | — |
 | `/presets [add nom texte \| run nom [arguments] \| remove nom]` | Créer ou utiliser des commandes personnelles | — |
 | `/skills [nom [demande]]` | Découvrir les compétences Markdown et en joindre une au tour | — |
 

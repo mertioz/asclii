@@ -9,13 +9,14 @@ import re
 import subprocess
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 
 from . import __version__
-from .common import Problem, clip, identifier, json_string, new_child_env, redact
+from .common import Problem, clip, identifier, json_string, load_json, new_child_env, redact
 from .processes import HIDDEN, stop_tree
 from .provider import stream_events
 from .workspace import linked
@@ -85,15 +86,51 @@ def markdown(path: Path, limit: int = 20000) -> str:
     return clip(redact(path.read_text(encoding="utf-8-sig")), limit)
 
 
-def _entries(folder: Path, kind: str) -> dict:
+def entries(folder: Path, kind: str) -> dict:
     if not folder.is_dir() or linked(folder) or linked(folder.parent):
         return {}
     result = {}
     for path in folder.glob("*/SKILL.md" if kind == "skills" else "*.md"):
         name = path.parent.name if kind == "skills" else path.stem
-        if linked(path.parent) or linked(path) or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,62}", name):
+        if (
+            not path.is_file()
+            or linked(path.parent)
+            or linked(path)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,62}", name)
+        ):
             continue
         result[name] = path
+    return result
+
+
+@dataclass(frozen=True)
+class Program:
+    folder: Path
+    argv: list[str]
+
+    def arguments(self, text):
+        return [
+            text if part == "$ARGUMENTS" else part.replace("$PLUGIN_DIR", str(self.folder))
+            for part in self.argv
+        ]
+
+
+def programs(folder):
+    manifest = load_json(folder / "asclii.json", {})
+    commands = manifest.get("commands", {}) if isinstance(manifest, dict) else None
+    if not isinstance(commands, dict):
+        raise Problem("asclii.json · commands doit être un objet.")
+    result = {}
+    for name, argv in commands.items():
+        if not (
+            re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,62}", name)
+            and isinstance(argv, list)
+            and argv
+            and all(isinstance(part, str) and "\0" not in part for part in argv)
+            and argv[0].strip()
+        ):
+            raise Problem(f"asclii.json · commande invalide · {name}. Utilise un tableau de chaînes.")
+        result[name] = Program(folder, argv)
     return result
 
 
@@ -102,21 +139,34 @@ class Extensions:
         self.home = home
         self.root = root
         self.plugins = {}
+        self.errors = {}
         self.commands = {}
         self.skills = {}
         self.agents = dict(AGENTS)
         folders = [home, root / ".agents", root / ".asclii"]
-        for p in (home / "plugins").glob("*"):
+        for p in sorted((home / "plugins").glob("*")):
             if p.is_dir() and not linked(p):
                 self.plugins[p.name] = p
                 if p.name in config.enabled_plugins:
                     folders.append(p)
         for folder in folders:
-            self.commands.update(_entries(folder / "commands", "commands"))
-            self.skills.update(_entries(folder / "skills", "skills"))
-            for name, path in _entries(folder / "agents", "agents").items():
-                if name not in AGENTS:
-                    self.agents[name] = ("Agent local", markdown(path, 8000), False)
+            plugin = folder.parent == home / "plugins"
+            try:
+                native = programs(folder) if plugin else {}
+                agents = {
+                    name: ("Agent local", markdown(path, 8000), False)
+                    for name, path in entries(folder / "agents", "agents").items()
+                    if name not in AGENTS
+                }
+            except (Problem, OSError, UnicodeError) as exc:
+                if not plugin:
+                    raise
+                self.errors[folder.name] = str(exc)
+                continue
+            self.commands.update(entries(folder / "commands", "commands"))
+            self.commands.update(native)
+            self.skills.update(entries(folder / "skills", "skills"))
+            self.agents.update(agents)
 
     def skill(self, name: str) -> str:
         if name not in self.skills:
@@ -124,7 +174,10 @@ class Extensions:
         return "Compétence " + name + "\n" + markdown(self.skills[name])
 
     def custom(self, name: str, args: str) -> str:
-        prompt = markdown(self.commands[name])
+        path = self.commands[name]
+        prompt = markdown(path)
+        if path.parent.parent.parent == self.home / "plugins":
+            prompt = prompt.replace("$PLUGIN_DIR", str(path.parent.parent))
         if "$ARGUMENTS" in prompt:
             return prompt.replace("$ARGUMENTS", args)
         return (prompt + "\n" + args).strip()

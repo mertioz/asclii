@@ -36,7 +36,7 @@ from prompt_toolkit.styles import Style
 
 from . import views as view
 from .common import Problem
-from .editor import CommandHistory, Suggestions, depth
+from .editor import CommandHistory, Suggestions, depth, plugin_hint
 from .idle import ActivityInput, Idle
 from .picker import Picker
 
@@ -359,6 +359,14 @@ class Screen:
         return [(p.accent2 + " bold", "  ❯ ")]
 
     def _hint(self):
+        if (
+            self.mode == "read"
+            and self.req
+            and not self.req_secret
+            and self.buffer.document.is_cursor_at_the_end
+            and (hint := plugin_hint(self.buffer.text))
+        ):
+            return [(self.palette.faint, hint)]
         if self.buffer.text or not self.req or self.mode in ("confirm", "demo") or self.req_secret:
             return []
         p = self.palette

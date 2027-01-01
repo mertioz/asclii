@@ -349,7 +349,7 @@ Les tours ordinaires utilisent `store: false` sur Responses. Persistent et `/rem
 
 `/init` écrit un fichier `AGENTS.md` s’il est absent. Les consignes à la racine du dossier sont relues à chaque nouvelle demande. `/diff` montre les changements Git et les fichiers non suivis lisibles. `/diff turn` fonctionne aussi hors dépôt. `/undo` retire un tour et rétablit ses éditions structurées. `/redo` les réapplique. `/restore` permet de revenir à un repère de la session. Si un fichier a changé entre-temps, la restauration s’arrête pour préserver l’édition externe.
 
-**La restauration couvre les outils de fichiers de l’agent.** Les commandes shell, Git, les créations manuelles comme `/init`, les exports, les appels MCP et les opérations distantes ont leurs propres effets. Un repère de session ne remplace pas une sauvegarde ou un commit.
+**La restauration couvre les outils de fichiers de l’agent.** Les commandes shell, Git, les créations manuelles comme `/init`, les exports, les plugins, les appels MCP et les opérations distantes ont leurs propres effets. Un repère de session ne remplace pas une sauvegarde ou un commit.
 
 - `/new` ouvre une discussion neuve. `/fork 3` repart du troisième tour dans une autre discussion.
 - `/sessions` liste les fils du projet. `/sessions all` inclut les autres dossiers. `/timeline` affiche les échanges.
@@ -404,6 +404,20 @@ asclii exec resume --last
 
 `--json` produit des événements JSON Lines. `answer` porte la réponse finale, `done` l’identifiant et les compteurs, `detached` la référence de reprise. `--quiet` imprime la réponse seule. En mode non interactif, les actions qui exigent un accord sont refusées. `-o` refuse de remplacer un fichier existant. Les sorties sont encodées en UTF-8. Utilise `asclii --help` et `asclii --list-commands` pour la référence locale.
 
+## Ajouter un plugin avec le modèle actif
+
+Donne à `/plugins add` un fichier, un dossier, une archive, une URL ou une description. Le modèle sélectionné dans `/model` se charge de créer ou d’adapter le plugin. **Ajoute `--i` à la fin pour préciser comment l’installer.** Cette option est facultative et le terminal la rappelle pendant la saisie.
+
+```text
+/plugins add mon-plugin.zip
+/plugins add "outils/mon plugin" --i Utilise Python et appelle la commande /bilan
+/plugins add Crée une commande /stats pour compter les lignes par langage
+/plugins update stats --i Ajoute une sortie CSV
+/plugins
+```
+
+L’installation utilise les appels API et les permissions de la session. Une fois le plugin activé, ses commandes sont disponibles immédiatement. Consulte le [guide des plugins](docs/extensions.md) pour les commandes exécutables, les compétences et les profils.
+
 ## Médias et données
 
 Sélectionne OpenAI avec `/provider openai` pour les fonctions spécialisées suivantes. Ces commandes envoient une requête supplémentaire. Les fichiers créés ont un nom unique. En lecture seule, ils vont dans le sous-dossier `exports` des données utilisateur.
@@ -426,7 +440,7 @@ Les noms et alias permettent de retrouver les habitudes de terminal. ASCLII s’
 | Commandes | Comportement d’ASCLII |
 | --- | --- |
 | `/share ouvrir`, `/share`, `/unshare` | Lecture et partage manuel d’une copie HTML locale. |
-| `/plugins`, `/mcp` | Serveurs MCP configurés par toi et extensions Markdown locales. |
+| `/plugins`, `/mcp` | Plugins créés ou adaptés par le modèle actif, commandes locales et serveurs MCP. |
 | `/remote`, `/daemon` | Suivi d’une réponse OpenAI en arrière-plan et gestion des processus de cette instance. |
 | `/teams`, `/profile`, `/usage` | Organisation et projet OpenAI, connexion et compteurs du fournisseur actif. |
 | `/ide`, `/editor` | Fichier joint ou sélection collée dans l’éditeur externe. |

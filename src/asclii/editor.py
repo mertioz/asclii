@@ -26,6 +26,14 @@ from .permissions import MODES
 from .ui import PETS
 
 
+def plugin_hint(text):
+    if not re.match(r"^/plugins (add|install|create|update)( |$)", text, re.I):
+        return ""
+    if re.search(r"\s--i(\s|$)", text):
+        return " consignes d’installation" if text.rstrip().endswith(" --i") else ""
+    return "  [--i consignes d’installation facultatives]"
+
+
 def depth(ui):
     return ColorDepth.DEPTH_1_BIT if ui.plain or "NO_COLOR" in os.environ else ColorDepth.TRUE_COLOR
 
@@ -229,6 +237,17 @@ class Suggestions(Completer):
                 "web",
             ):
                 choices[canonical] = ["on", "off"]
+            if canonical == "plugins" and plugin_hint(value) and arg.endswith((" -", " --")):
+                yield Completion(
+                    "--i ",
+                    start_position=-len(arg.split()[-1]),
+                    display_meta="Consignes d’installation facultatives",
+                )
+                return
+            if canonical == "plugins" and not arg.startswith(("add ", "install ", "create ")):
+                choices["plugins"] = ["add", "list", "update", "enable", "disable"] + [
+                    op + " " + name for op in ("update", "enable", "disable") for name in app.ext.plugins
+                ]
             if canonical in choices:
                 for candidate in choices[canonical]:
                     if arg.lower() in candidate.lower():
@@ -341,6 +360,8 @@ class Editor:
 
     def status(self):
         a = self.app
+        if hint := plugin_hint(self.session.default_buffer.text):
+            return [(a.ui.muted, hint)]
         s = a.s
         counts = s.usage_total()
         fields = {

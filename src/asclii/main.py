@@ -42,6 +42,7 @@ HELP = """Démarrage
   asclii --continu                     travail et vérification sur ce PC, jusqu’à 24 h
   asclii --continu --background exec "Teste et corrige le projet"
   asclii --persistent                   activer Persistent sur GPT-6.3 Astra
+  asclii /plugins add outil.zip --i "Utilise Python"
   asclii /help                          lister les commandes disponibles
 
 Dans le terminal, tape / pour les commandes, @ pour les fichiers et Ctrl+C pour interrompre.
@@ -521,7 +522,12 @@ def main():
                 raise Problem("Installation incomplète.")
             print("asclii " + __version__)
             return 0
-        return run(parser().parse_intermixed_args())
+        args = sys.argv[1:]
+        # Le texte après --i appartient au plugin, même s’il cite des options de la CLI.
+        if "/plugins" in args and "--i" in args and args.index("/plugins") < args.index("--i"):
+            start = args.index("--i")
+            args = [*args[:start], "--", *args[start:]]
+        return run(parser().parse_intermixed_args(args))
     except KeyboardInterrupt:
         return 130
     except Exception as ex:

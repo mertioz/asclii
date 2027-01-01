@@ -60,7 +60,7 @@ def worker():
     ui.interactive = not options["detach"]
     try:
         agent = s.pending["agent"]
-        box = app.toolbox(agent)
+        box = app.toolbox(agent, plugin=s.pending.get("plugin"))
         result = Engine(store, client, ui, box, app.ext).run(s)
         if result and app.ext.agents.get(agent, ("", "", False))[2]:
             app.run_hook("after")

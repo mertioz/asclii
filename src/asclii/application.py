@@ -22,9 +22,10 @@ from .models import (
     validate_effort,
 )
 from .permissions import automatic
+from .plugins import draft_path, split_options
 from .processes import Jobs, keep_awake
 from .provider import make_client
-from .state import Session, Store
+from .state import Session, Settings, Store
 from .tools import Toolbox
 from .ui import UI
 from .updates import Updates
@@ -271,7 +272,7 @@ class App:
         else:
             self.ui.ok("Persistent désactivé · effort " + self.s.effort)
 
-    def toolbox(self, agent=None, *, session=None, ui=None, read_only=False, delegate=True):
+    def toolbox(self, agent=None, *, session=None, ui=None, read_only=False, delegate=True, plugin=None):
         s = session or self.s
         role = agent or s.agent
         writable = self.ext.agents.get(role, ("", "", False))[2] and not read_only
@@ -280,8 +281,11 @@ class App:
             if delegate and role == "orchestrator" and not s.persistent and not s.continuous
             else None
         )
+        ws = self.ws
+        if plugin and not plugin.get("installed"):
+            ws = Workspace(draft_path(self.store.home, plugin))
         return Toolbox(
-            self.ws,
+            ws,
             ui or self.ui,
             self.cfg,
             self.jobs,
@@ -290,6 +294,8 @@ class App:
             writable=writable,
             delegate=callback,
             secret=self.client.key,
+            extensions=self.ext,
+            plugin=plugin,
         )
 
     def approve(self, question, action="command"):
@@ -334,6 +340,7 @@ class App:
         window=None,
         quick=False,
         continuous=None,
+        plugin=None,
     ):
         active = (
             bool(self.s.pending.get("continu"))
@@ -364,7 +371,9 @@ class App:
         if resume and not self.s.pending:
             raise Problem("Aucun tour en attente.")
         agent = self.s.pending["agent"] if resume else role or self.s.agent
-        box = self.toolbox(agent)
+        if resume:
+            plugin = self.s.pending.get("plugin")
+        box = self.toolbox(agent, plugin=plugin)
         engine = Engine(self.store, self.client, self.ui, box, self.ext)
         quick = quick or bool(getattr(self, "quick", False))
         if active and (detach or self.worker_enabled):
@@ -388,7 +397,11 @@ class App:
             if resume:
                 result = engine.run(self.s, detach=detach)
             else:
-                items = expand_mentions(self.ws, text, self.attachments, self.client.key)
+                mentions = text
+                if plugin:
+                    # La source locale est déjà copiée. Les consignes peuvent citer @scope/outil.
+                    mentions = "" if plugin.get("source") else split_options(text)[0]
+                items = expand_mentions(self.ws, mentions, self.attachments, self.client.key)
                 if items:
                     self.ui.info("Pièces jointes · " + ", ".join(p["name"] for p in items))
                 if not quick and self.ext.agents[agent][2]:
@@ -424,7 +437,12 @@ class App:
         finally:
             if self.s.pending:
                 self.attachments = []
-            if box.denied:
+            if plugin:
+                self.cfg.enabled_plugins = Settings.load(self.store.home).enabled_plugins
+                self.ext = Extensions(self.store.home, self.ws.root, self.cfg)
+                if self.s.agent not in self.ext.agents:
+                    self.s.agent = "code"
+            elif box.denied:
                 self.last_denied = (box, box.denied)
             if self.cfg.caffeinate:
                 keep_awake(False)

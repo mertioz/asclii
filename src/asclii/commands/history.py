@@ -145,4 +145,6 @@ def retry(a, arg, key):
         )
     if not a.approve("Renvoyer cette demande et facturer un nouveau tour ?\n" + last["user"][:800]):
         return
+    if "plugin" in last:
+        return a.execute(last["user"])
     return a.ask(last["user"])
