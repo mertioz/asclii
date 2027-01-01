@@ -450,3 +450,51 @@ def test_vercel_amounts_are_not_guessed():
     ]:
         assert gateway_cost({"provider_metadata": {"gateway": raw}}) == expected
     assert pass_balance({"token_pass": {"remaining": None, "granted": "5"}}) is None
+
+
+def test_flash_1214_continues_past_50_without_repeated_route_notice(app, env, monkeypatch):
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", KEY)
+    env.replies.extend([{"token_pass": {}}, PASS])
+    app.execute("/provider vercel")
+    app.execute("/model " + VERCEL_FLASH + "-1214")
+    slug = "deepseek/deepseek-v4.1-flash-1214"
+    for index in range(53):
+        routing = {"canonicalSlug": slug, "finalProvider": "token-pass"}
+        gateway = {"generationId": f"gen_{index}", "routing": routing}
+        result = {
+            "status": "completed",
+            "model": "DeepSeek-V4.1-Flash-1214" if index % 2 == 0 else slug,
+            "provider_metadata": {"gateway": gateway},
+        }
+        if index < 52:
+            result["output"] = [
+                {
+                    "type": "function_call",
+                    "name": "update_plan",
+                    "call_id": f"step_{index}",
+                    "arguments": json.dumps({"progress": f"Étape {index}"}),
+                }
+            ]
+        else:
+            result["output_text"] = "Fini"
+        env.replies.append(result)
+    assert app.ask("Effectue les étapes.") == "Fini"
+    assert not app.s.pending
+    assert "Modèle différent" not in app.buf.getvalue()
+    assert app.buf.getvalue().count("Fournisseur final") == 1
+    routes = env.store.get(app.s.id).turns[-1]["routes"]
+    assert len(routes) == 53 and routes[-1]["generation_id"] == "gen_52"
+    assert routes[0]["reported"] == "DeepSeek-V4.1-Flash-1214"
+
+
+def test_real_reported_change_still_warns(app, env, monkeypatch):
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", KEY)
+    env.replies.extend([{"token_pass": {}}, PASS])
+    app.execute("/provider vercel")
+    app.execute("/model " + VERCEL_FLASH + "-1214")
+    route = {"canonicalSlug": "deepseek/deepseek-v4.1-flash-1214", "finalProvider": "token-pass"}
+    env.replies.append(
+        {**DONE, "model": "DeepSeek-V4.1-Flash-1017", "provider_metadata": {"gateway": {"routing": route}}}
+    )
+    assert app.ask("Réponds.") == "Bravo"
+    assert "Modèle différent" in app.buf.getvalue()

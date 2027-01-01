@@ -280,7 +280,7 @@ class Settings:
     optimization: str = "balanced"
     context_chars: int = 32000
     max_output_tokens: int = 0
-    max_steps: int = 50
+    max_steps: int = 0
     shell_timeout: int = 120
     organization: str = ""
     project: str = ""
@@ -335,11 +335,14 @@ class Settings:
                 raise Problem("Le réglage Persistent nécessite un modèle Astra compatible.")
         if "optimization" not in data and result.context_chars == 110000:
             result.context_chars = 32000
+        # Jusqu'à 1.9.0, chaque enregistrement écrivait 50 même sans choix de l'utilisateur.
+        if result.max_steps == 50 and not data.get("max_steps_explicit"):
+            result.max_steps = 0
         if result.optimization not in ("balanced", "eco"):
             raise Problem("Profil de contexte inconnu.")
         if not (
             (result.max_output_tokens == 0 or 256 <= result.max_output_tokens <= 128000)
-            and 1 <= result.max_steps <= 1000
+            and 0 <= result.max_steps <= 1000
             and 5 <= result.shell_timeout <= 3600
             and 4000 <= result.context_chars <= 2000000
         ):
@@ -395,6 +398,11 @@ class Settings:
         with _lock(home / "config.lock"):
             saved = asdict(Settings.load(home))
             saved.update({k: values[k] for k in dirty})
+            if saved["max_steps"] == 0:
+                # Un terminal 1.9.0 encore ouvert rejette un zéro explicite.
+                del saved["max_steps"]
+            elif saved["max_steps"] == 50:
+                saved["max_steps_explicit"] = True
             write_json(home / "config.json", saved)
         self._baseline = values
 

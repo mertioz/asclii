@@ -60,7 +60,7 @@ section#commandes h2{margin-bottom:10px}#commandes>p{color:var(--fog);font-size:
 <div class="wrap">
 <aside><a class="brand" href="#haut"><i>❯</i> ASCLII</a>
 <nav><a href="#commandes">/ Commandes</a><a href="#guide-1">Contrôler ASCLII depuis Android</a><a href="#guide-2">Linux et DeepSeek via Vercel</a><a href="#guide-3">Installation sous Windows</a><a href="#guide-4">Premier essai</a><a href="#guide-5">Coût et contexte</a><a href="#guide-6">Couleurs et animations</a><a href="#guide-7">Priorité des clés API</a><a href="#guide-8">Effort du modèle</a><a href="#guide-9">Choisir un modèle</a><a href="#guide-10">Choisir un agent</a><a href="#guide-11">Travailler sans perdre les changements</a><a href="#guide-12">Autorisations et données</a><a href="#guide-13">Scripts PowerShell</a><a href="#guide-14">Ajouter un plugin avec le modèle actif</a><a href="#guide-15">Médias et données</a><a href="#guide-16">Différences avec Codex et Kilo</a><a href="#mesures">Mesures avant / après</a><a href="#addons">Extensions</a><a href="#dev">Installation et tests</a></nav>
-<small>v1.9.0 · Linux, Android et Windows</small></aside>
+<small>v1.9.1 · Linux, Android et Windows</small></aside>
 <main id="haut">
 <div id="toplinks"><a class="brand" href="#haut"><i>❯</i> ASCLII</a><a href="#commandes">Commandes</a><a href="#guide-1">Démarrer</a></div>
 <header><div class="over">ASCLII  /  GUIDE POWERSHELL</div>
@@ -260,7 +260,11 @@ section#commandes h2{margin-bottom:10px}#commandes>p{color:var(--fog);font-size:
 </tr>
 <tr>
 <td><code>/budget 30</code></td>
-<td>Faire une pause après 30 réponses du modèle par exécution. La valeur initiale est de 50.</td>
+<td>Faire une pause après 30 réponses du modèle par exécution.</td>
+</tr>
+<tr>
+<td><code>/budget 0</code></td>
+<td>Revenir au fonctionnement par défaut, sans pause liée au nombre d’appels.</td>
 </tr>
 <tr>
 <td><code>/budget tokens 40000</code></td>
@@ -432,7 +436,7 @@ section#commandes h2{margin-bottom:10px}#commandes>p{color:var(--fog);font-size:
 <h3>Mode continu local</h3>
 <p>Pour une seule tâche, saisis par exemple <code>/continu Corrige le test qui échoue, puis relance la suite.</code> Pour l’activer sur les prochaines demandes, utilise <code>/continu on</code>. Le réglage du modèle enregistré est partagé entre le PC et le téléphone. <code>/continu</code> bascule ce réglage. <code>/continu off</code> restaure l’effort précédent. Changer de modèle ou choisir un effort fixe quitte le mode.</p>
 <p>ASCLII pilote les modèles de conversation de DeepSeek, Vercel et OpenAI qui utilisent Responses ou Chat Completions. <strong>GPT-6.3 Astra utilise exclusivement <a href="#gpt-63-astra-et-persistent">Persistent</a></strong>. Pour les autres modèles, le CLI conserve l’objectif et les résultats des outils, demande au modèle de vérifier sa première réponse, puis lui permet de poursuivre si nécessaire. Cette vérification par le même modèle peut laisser passer des erreurs. Le raisonnement interne du fournisseur reste inchangé.</p>
-<p>Chaque demande dispose de <strong>24 h au maximum</strong> à compter de son lancement, pauses comprises. Le modèle peut terminer plus tôt ou signaler un blocage. Lorsqu’il accepte les outils, il peut consulter l’horloge et attendre jusqu’à 300 secondes à la fois sur le PC sans appel réseau pendant l’attente. Une étape commencée peut finir après l’échéance. Les vérifications supplémentaires consomment des tokens et peuvent être facturées. Par défaut, le CLI fait une pause après 50 appels par exécution. Règle tes seuils avec <code>/budget</code> et consulte <code>/usage</code>.</p>
+<p>Chaque demande dispose de <strong>24 h au maximum</strong> à compter de son lancement, pauses comprises. Le modèle peut terminer plus tôt ou signaler un blocage. Lorsqu’il accepte les outils, il peut consulter l’horloge et attendre jusqu’à 300 secondes à la fois sur le PC sans appel réseau pendant l’attente. Une étape commencée peut finir après l’échéance. Les vérifications supplémentaires consomment des tokens et peuvent être facturées. Par défaut, le CLI enchaîne les appels jusqu’à la fin du travail, sans pause à 50 appels. Règle tes seuils avec <code>/budget</code> et consulte <code>/usage</code>.</p>
 <table>
 <thead>
 <tr>
@@ -472,7 +476,7 @@ section#commandes h2{margin-bottom:10px}#commandes>p{color:var(--fog);font-size:
 </code></pre>
 <p>Au démarrage, tu peux aussi utiliser <code>asclii --persistent</code>. Ce mode est <strong>désactivé par défaut</strong>. Il appelle le <a href="https://developers.openai.com/api/docs/guides/persistent-reasoning">raisonnement Persistent natif d’OpenAI</a>, en bêta, avec l’outil hébergé <code>clock</code>, le délai <code>24h</code> et sans effort fixe. C’est une limite de temps par tour. Le modèle peut finir plus tôt. Le coût et le temps de calcul peuvent augmenter. <code>/effort max</code> passe en effort fixe et <code>/persistent off</code> coupe le mode.</p>
 <ul>
-<li><strong>Suivre une tâche</strong> avec <code>/status</code> et <code>/todos</code>. <code>/budget 20</code> règle une pause locale après 20 requêtes de génération par exécution de l’agent. La valeur initiale est de 50. Un appel individuel peut déjà consommer de nombreux tokens. Ce réglage ne fixe aucun plafond monétaire.</li>
+<li><strong>Suivre une tâche</strong> avec <code>/status</code> et <code>/todos</code>. <code>/budget 20</code> règle une pause locale après 20 requêtes de génération par exécution de l’agent. Par défaut, le nombre d’appels est illimité. Utilise <code>/budget 0</code> pour supprimer cette pause. Un appel individuel peut déjà consommer de nombreux tokens. Ce réglage ne fixe aucun plafond monétaire.</li>
 <li><strong>Détacher</strong> dès le départ avec <code>/background suivi de ta demande</code>. Pendant le suivi d’une réponse distante, <code>Ctrl+C</code> rend la main au terminal. OpenAI peut continuer à facturer le calcul distant.</li>
 <li><strong>Reprendre</strong> avec <code>/continue</code>. Après fermeture, tape <code>asclii resume --last</code> depuis le même dossier puis <code>/continue</code>. Tu peux aussi exécuter <code>asclii exec resume ID</code> pour reprendre directement un tour en attente. Conserve la même clé et le même projet OpenAI.</li>
 <li><strong>Arrêter</strong> avec <code>/cancel</code>. Une réponse déjà terminée ne peut plus être annulée chez OpenAI. Les modifications locales antérieures restent disponibles pour <code>/undo</code>.</li>

@@ -119,12 +119,14 @@ def budget(a, arg, key):
             unit, amount = split_first(arg)
             set_budget(a.s, unit, amount)
             a.saved()
-    rows = [("Appels avant pause", a.cfg.max_steps)]
+    rows = [("Limite d’appels", a.cfg.max_steps or "aucune")]
     for unit, v in limits(a.s).items():
         rows.append(
             ("Reste avant pause", f"{max(0, v)} tokens" if unit == "tokens" else dollars(max(0, v)))
         )
     a.ui.table(("Budget", "Seuil"), rows)
+    if a.cfg.max_steps:
+        a.ui.info("/budget 0 pour continuer sans pause liée au nombre d’appels.")
     a.ui.info(
         "La vérification se fait entre deux appels. Une requête déjà engagée peut dépasser un seuil. /continue reprend une tâche suspendue."
     )

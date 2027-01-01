@@ -54,3 +54,18 @@ def test_bad_configuration_does_not_get_overwritten(env):
     with pytest.raises(Problem):
         Settings.load(env.home)
     assert "-1" in path.read_text()
+
+
+def test_legacy_step_default_and_explicit_limit(env):
+    path = env.home / "config.json"
+    path.write_text('{"max_steps":50}')
+    cfg = Settings.load(env.home)
+    assert cfg.max_steps == 0
+    assert path.read_text() == '{"max_steps":50}'
+    cfg.save(env.home)
+    assert "max_steps" not in path.read_text()
+    cfg.max_steps = 50
+    cfg.save(env.home)
+    assert Settings.load(env.home).max_steps == 50
+    path.write_text('{"max_steps":17}')
+    assert Settings.load(env.home).max_steps == 17

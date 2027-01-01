@@ -166,6 +166,21 @@ def routing(result, requested, secret):
     }
 
 
+def model_id(name):
+    """Comparer les identifiants sans perdre le fournisseur tiers ni le suffixe de version."""
+    return name.casefold().removeprefix("deepseek/")
+
+
+def route_key(route):
+    # L'identifiant de génération varie à chaque appel, même à routage constant.
+    return (
+        model_id(route["requested"]),
+        model_id(route["routed"]),
+        model_id(route["reported"]),
+        route["provider"],
+    )
+
+
 def route_summary(route):
     text = "Demandé · " + route["requested"]
     if route["routed"]:
@@ -174,7 +189,7 @@ def route_summary(route):
         text += "   Déclaré · " + route["reported"] + " (routage non confirmé)"
     else:
         text += "   Modèle servi non confirmé"
-    if route["routed"] and route["reported"] and route["reported"] != route["routed"]:
+    if route["routed"] and route["reported"] and model_id(route["reported"]) != model_id(route["routed"]):
         text += "   Déclaré · " + route["reported"]
     return text + "   Fournisseur final · " + (route["provider"] or "non confirmé")
 

@@ -173,7 +173,7 @@ def test_run_flags_never_saved_when_changing_theme(cli, env):
     assert cli("--eco", "--max-steps", "2", "--max-output-tokens", "2048", "/theme velours") == 0
     data = json.loads((env.home / "config.json").read_text("utf8"))
     assert data["theme"] == "velours"
-    assert data["optimization"] == "balanced" and data["max_steps"] == 50 and data["max_output_tokens"] == 0
+    assert data["optimization"] == "balanced" and "max_steps" not in data and data["max_output_tokens"] == 0
     assert cli("eco", "on") == 0
     assert json.loads((env.home / "config.json").read_text("utf8"))["optimization"] == "eco"
 
@@ -196,3 +196,14 @@ def test_permission_saved_and_flags_only_override_one_launch(env, cli, capsys):
     assert Settings.load(env.home).permission == "auto"
     assert cli("/permission", "full") == 0
     assert Settings.load(env.home).permission == "auto"
+
+
+def test_step_limit_opt_out(cli, env, capsys):
+    from asclii.state import Settings
+
+    assert cli("/budget", "10") == 0
+    assert cli("--max-steps", "0", "/budget") == 0
+    assert "aucune" in capsys.readouterr().out
+    assert Settings.load(env.home).max_steps == 10
+    assert cli("/budget", "0") == 0
+    assert Settings.load(env.home).max_steps == 0

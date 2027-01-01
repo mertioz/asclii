@@ -123,7 +123,8 @@ Le **profil équilibré** est actif à l’installation. Il conserve le modèle 
 | `/usage project` ou `/usage all` | Additionner les appels conservés localement, sans compter deux fois les agents. Dans PowerShell, `asclii usage` affiche le projet courant et `asclii usage --all` tous les dossiers. |
 | `/quick Explique cette syntaxe` | Faire une demande API isolée, sans consignes du projet, historique ni outils. Elle n’est pas remise dans le contexte ordinaire. Les fichiers que tu joins explicitement restent fournis. |
 | `/eco on` et `/eco off` | Passer au profil Éco ou revenir à l’équilibre par défaut. |
-| `/budget 30` | Faire une pause après 30 réponses du modèle par exécution. La valeur initiale est de 50. |
+| `/budget 30` | Faire une pause après 30 réponses du modèle par exécution. |
+| `/budget 0` | Revenir au fonctionnement par défaut, sans pause liée au nombre d’appels. |
 | `/budget tokens 40000` | Définir un seuil de 40 000 tokens supplémentaires sur cette session. |
 | `/budget usd 0.50` | Définir un seuil de 0,50 dollar supplémentaire selon l’estimation de la session. |
 | `/budget off` | Retirer les seuils en tokens et en dollars. La limite du nombre d’appels reste en place. |
@@ -287,7 +288,7 @@ Pour une seule tâche, saisis par exemple `/continu Corrige le test qui échoue,
 
 ASCLII pilote les modèles de conversation de DeepSeek, Vercel et OpenAI qui utilisent Responses ou Chat Completions. **GPT-6.3 Astra utilise exclusivement [Persistent](#gpt-63-astra-et-persistent)**. Pour les autres modèles, le CLI conserve l’objectif et les résultats des outils, demande au modèle de vérifier sa première réponse, puis lui permet de poursuivre si nécessaire. Cette vérification par le même modèle peut laisser passer des erreurs. Le raisonnement interne du fournisseur reste inchangé.
 
-Chaque demande dispose de **24 h au maximum** à compter de son lancement, pauses comprises. Le modèle peut terminer plus tôt ou signaler un blocage. Lorsqu’il accepte les outils, il peut consulter l’horloge et attendre jusqu’à 300 secondes à la fois sur le PC sans appel réseau pendant l’attente. Une étape commencée peut finir après l’échéance. Les vérifications supplémentaires consomment des tokens et peuvent être facturées. Par défaut, le CLI fait une pause après 50 appels par exécution. Règle tes seuils avec `/budget` et consulte `/usage`.
+Chaque demande dispose de **24 h au maximum** à compter de son lancement, pauses comprises. Le modèle peut terminer plus tôt ou signaler un blocage. Lorsqu’il accepte les outils, il peut consulter l’horloge et attendre jusqu’à 300 secondes à la fois sur le PC sans appel réseau pendant l’attente. Une étape commencée peut finir après l’échéance. Les vérifications supplémentaires consomment des tokens et peuvent être facturées. Par défaut, le CLI enchaîne les appels jusqu’à la fin du travail, sans pause à 50 appels. Règle tes seuils avec `/budget` et consulte `/usage`.
 
 | Commande | Effet |
 | --- | --- |
@@ -312,7 +313,7 @@ Dans ASCLII, une commande suffit pour sélectionner le modèle et activer le mod
 
 Au démarrage, tu peux aussi utiliser `asclii --persistent`. Ce mode est **désactivé par défaut**. Il appelle le [raisonnement Persistent natif d’OpenAI](https://developers.openai.com/api/docs/guides/persistent-reasoning), en bêta, avec l’outil hébergé `clock`, le délai `24h` et sans effort fixe. C’est une limite de temps par tour. Le modèle peut finir plus tôt. Le coût et le temps de calcul peuvent augmenter. `/effort max` passe en effort fixe et `/persistent off` coupe le mode.
 
-- **Suivre une tâche** avec `/status` et `/todos`. `/budget 20` règle une pause locale après 20 requêtes de génération par exécution de l’agent. La valeur initiale est de 50. Un appel individuel peut déjà consommer de nombreux tokens. Ce réglage ne fixe aucun plafond monétaire.
+- **Suivre une tâche** avec `/status` et `/todos`. `/budget 20` règle une pause locale après 20 requêtes de génération par exécution de l’agent. Par défaut, le nombre d’appels est illimité. Utilise `/budget 0` pour supprimer cette pause. Un appel individuel peut déjà consommer de nombreux tokens. Ce réglage ne fixe aucun plafond monétaire.
 - **Détacher** dès le départ avec `/background suivi de ta demande`. Pendant le suivi d’une réponse distante, `Ctrl+C` rend la main au terminal. OpenAI peut continuer à facturer le calcul distant.
 - **Reprendre** avec `/continue`. Après fermeture, tape `asclii resume --last` depuis le même dossier puis `/continue`. Tu peux aussi exécuter `asclii exec resume ID` pour reprendre directement un tour en attente. Conserve la même clé et le même projet OpenAI.
 - **Arrêter** avec `/cancel`. Une réponse déjà terminée ne peut plus être annulée chez OpenAI. Les modifications locales antérieures restent disponibles pour `/undo`.

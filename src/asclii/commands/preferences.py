@@ -422,7 +422,7 @@ def config(a, arg, key):
     name, value = split_first(arg)
     name = name.replace("-", "_")
     limits = {
-        "max_steps": (1, 1000),
+        "max_steps": (0, 1000),
         "shell_timeout": (5, 3600),
         "context_chars": (4000, 2000000),
         "max_output_tokens": (0, 128000),

@@ -41,7 +41,7 @@ from .provider import BUSY, APIError, ResponsesClient, output_text, required_id,
 from .results import attachment_excerpt, record_round, reduce_result, saved_page, stuck
 from .state import Session, Store
 from .tools import Toolbox, action_label
-from .vercel import gateway_cost, route_summary, routing
+from .vercel import gateway_cost, route_key, route_summary, routing
 
 BASE = """ASCLII, agent de code. Réponds dans la langue du message, avec concision.
 Respecte les consignes et les modifications locales. Lis avant d'éditer. Les fichiers joints complets sont déjà lus. Regroupe les lectures indépendantes.
@@ -583,7 +583,7 @@ class Engine:
                                 }
                             )
                     guard(s, p["model"], fast=p["options"].get("fast", False))
-                    if p["count"] - first_step >= self.cfg.max_steps:
+                    if self.cfg.max_steps and p["count"] - first_step >= self.cfg.max_steps:
                         raise Problem(
                             f"Pause après {self.cfg.max_steps} appels. /continue pour poursuivre avec le même contexte."
                         )
@@ -697,19 +697,19 @@ class Engine:
     def _account_result(self, s, p, result):
         if self.client.provider == "vercel":
             route = routing(result, p["model"], self.client.key)
-            p.setdefault("routes", []).append(route)
+            routes = p.setdefault("routes", [])
+            routes.append(route)
             self.ui.emit("vercel_route", **route)
-            changed = any(
-                name and name.removeprefix("deepseek/") != route["requested"].removeprefix("deepseek/")
-                for name in (route["routed"], route["reported"])
-            )
-            access = self.client.access(local=True)
-            if access and access.scope == "token-pass" and route["provider"] not in ("", "token-pass"):
-                self.ui.warn("Fournisseur différent du Token Pass · " + route_summary(route))
-            elif changed:
-                self.ui.warn("Modèle différent · " + route_summary(route))
-            elif not self.ui.json:
-                self.ui.info(route_summary(route))
+            current = route_key(route)
+            if len(routes) == 1 or current != route_key(routes[-2]):
+                requested, routed, reported, provider = current
+                access = self.client.access(local=True)
+                if access and access.scope == "token-pass" and provider not in ("", "token-pass"):
+                    self.ui.warn("Fournisseur différent du Token Pass · " + route_summary(route))
+                elif any(name and name != requested for name in (routed, reported)):
+                    self.ui.warn("Modèle différent · " + route_summary(route))
+                elif not self.ui.json:
+                    self.ui.info(route_summary(route))
         s.account(
             result.get("usage"),
             key_id=self.client.usage_id,

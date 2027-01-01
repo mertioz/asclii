@@ -82,7 +82,12 @@ def parser():
     p.add_argument(
         "--max-output-tokens", type=int, metavar="N", help="maximum par réponse texte, raisonnement compris"
     )
-    p.add_argument("--max-steps", type=int, metavar="N", help="pause après N appels par exécution")
+    p.add_argument(
+        "--max-steps",
+        type=int,
+        metavar="N",
+        help="pause après N appels par exécution (0 par défaut, sans pause)",
+    )
     p.add_argument(
         "-V",
         "--version",
@@ -211,8 +216,8 @@ def run(opt):
     if opt.eco is not None:
         cfg.temporary("optimization", "eco" if opt.eco else "balanced")
     if opt.max_steps is not None:
-        if not 1 <= opt.max_steps <= 1000:
-            raise Problem("--max-steps attend un nombre de 1 à 1000.")
+        if not 0 <= opt.max_steps <= 1000:
+            raise Problem("--max-steps attend un nombre de 0 à 1000.")
         cfg.temporary("max_steps", opt.max_steps)
     if opt.max_output_tokens is not None:
         if not (opt.max_output_tokens == 0 or 256 <= opt.max_output_tokens <= 128000):
