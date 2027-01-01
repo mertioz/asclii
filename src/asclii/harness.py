@@ -170,7 +170,7 @@ def scenario(app, path):
                 "sha256",
             ):
                 raise Problem(f"Étape {i} · contrôle inconnu.")
-        box.validate(name, args)
+        args = box.validate(name, args)
         if alias:
             aliases.add(alias)
         prepared.append((name, args, alias, conditions))

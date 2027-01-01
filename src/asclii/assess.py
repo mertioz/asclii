@@ -43,6 +43,9 @@ TOOLS = (
     "attest_aim",
     "campaign_state",
 )
+# Actions ouvertes à une analyse déléguée en lecture seule : elle consigne ses
+# constats et ses pistes, sans déclarer le périmètre ni conclure.
+REPORT = ("note_observation", "open_lead", "campaign_state")
 
 
 def folder(ws, home):

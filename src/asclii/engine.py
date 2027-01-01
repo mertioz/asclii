@@ -1056,7 +1056,7 @@ class Engine:
             args = json.loads(call["arguments"])
             if name not in {tool.get("name") for tool in p["tools"]}:
                 raise Problem("Outil non autorisé dans cette requête.")
-            self.box.validate(name, args)
+            args = self.box.validate(name, args)
             if name == "delegate":
                 task_id = fingerprint(json.dumps(args, sort_keys=True, ensure_ascii=False).encode())
                 if task_id in p.setdefault("delegations", {}):

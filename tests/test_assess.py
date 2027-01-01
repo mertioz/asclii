@@ -23,6 +23,37 @@ def state(app):
     return json.loads(app.execute("/assess status"))
 
 
+def names(app, role=None, **kwargs):
+    return {tool["name"] for tool in app.toolbox(role, **kwargs).specs}
+
+
+def call(tool, idx=1, **args):
+    return {
+        "type": "function_call",
+        "call_id": f"id_{idx}",
+        "name": tool,
+        "arguments": json.dumps(args),
+    }
+
+
+def reply(*items):
+    return {
+        "id": "resp_A",
+        "status": "completed",
+        "usage": {"input_tokens": 100, "output_tokens": 20},
+        "output": list(
+            items
+            or (
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "Vérifié"}],
+                },
+            )
+        ),
+    }
+
+
 def test_scope_grades_and_retest(app, env):
     (env.root / "preuve.txt").write_text("journal de session")
     app.execute("/assess open Prouver l’accès au service local")
@@ -129,3 +160,102 @@ def test_campaign_tools(app, env):
     with pytest.raises(Problem):
         assess.invoke(ws, home, "attest_aim", {"aim": "a1", "issues": "g1"})
     assert state(app)["settled"] is False
+
+
+def test_redteam_profile_leads_the_campaign_and_delegates(app):
+    app.execute("/redteam")
+    assert app.s.agent == "redteam"
+    assert "delegate" in names(app)
+    assert {"set_aim", "file_issue", "retest_issue", "attest_aim"} <= names(app)
+    assert "delegate" not in names(app, "explore")
+    assert "file_issue" not in names(app, "explore")
+
+
+def test_delegated_analysis_records_observations_and_leads(app):
+    child = names(app, "explore", read_only=True, delegate=False)
+    assert {"campaign_state", "note_observation", "open_lead"} <= child
+    assert not {"set_aim", "allow_target", "file_issue", "attest_aim", "retest_issue"} & child
+    assert "note_observation" not in names(app, "explore")
+
+
+def test_delegated_analysis_fills_the_campaign(app, env, monkeypatch):
+    monkeypatch.setattr(app.ui, "confirm", lambda *_: True)
+    app.execute("/assess open Prouver l’accès au service local")
+    app.execute("/assess allow service.local")
+    env.replies.extend(
+        [
+            reply(call("delegate", 1, agent="explore", task="Analyse le cache HTTP", name="cache")),
+            reply(
+                call(
+                    "note_observation",
+                    2,
+                    target="service.local",
+                    outcome="ok",
+                    detail="Cache HTTP renvoie la réponse d’un autre compte",
+                    witness="",
+                    actor="compte de test",
+                    method="curl 8.5",
+                )
+            ),
+            reply(),
+            reply(),
+        ]
+    )
+    app.execute("/redteam")
+    app.ask("Cherche une faille dans le périmètre")
+
+    child = json.loads(env.requests[1].content)["tools"]
+    offered = {tool["name"] for tool in child}
+    assert {"campaign_state", "note_observation", "open_lead"} <= offered
+    assert not {"set_aim", "file_issue", "attest_aim"} & offered
+
+    data = state(app)
+    assert data["observations"][0]["detail"].startswith("Cache HTTP")
+    assert data["observations"][0]["scope"] == "allow"
+    assert not data["issues"]
+
+
+def test_delegated_analysis_writes_without_a_second_confirmation(app, env, monkeypatch):
+    prompts = []
+    monkeypatch.setattr(app.ui, "confirm", lambda text: prompts.append(str(text)) or True)
+    app.permission = "ask"
+    app.execute("/assess open Prouver l’accès au service local")
+    app.execute("/assess allow service.local")
+    env.replies.extend(
+        [
+            reply(call("delegate", 1, agent="explore", task="Analyse le cache HTTP", name="cache")),
+            reply(
+                call(
+                    "note_observation",
+                    2,
+                    target="service.local",
+                    outcome="ok",
+                    detail="En-tête reflété",
+                    witness="",
+                    actor="compte de test",
+                    method="curl 8.5",
+                )
+            ),
+            reply(),
+            reply(),
+        ]
+    )
+    app.execute("/redteam")
+    app.ask("Cherche une faille dans le périmètre")
+    assert len(prompts) == 1 and "facturation distincte" in prompts[0]
+    assert state(app)["observations"][0]["detail"] == "En-tête reflété"
+
+
+def test_delegated_child_keeps_the_name_given_by_the_parent(app, env, monkeypatch):
+    monkeypatch.setattr(app.ui, "confirm", lambda *_: True)
+    env.replies.extend(
+        [
+            reply(call("delegate", 1, agent="explore", task="Analyse le cache HTTP", name="cache")),
+            reply(),
+            reply(),
+        ]
+    )
+    app.execute("/redteam")
+    app.ask("Cherche une faille dans le périmètre")
+    (child_id,) = app.s.child_usage
+    assert app.store.get(child_id).name == "cache"

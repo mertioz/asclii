@@ -10,7 +10,7 @@ from .commands import load_commands
 from .common import Problem, redact, timestamp
 from .context import expand_mentions
 from .engine import Engine
-from .extensions import AGENT_ALIASES, Extensions
+from .extensions import AGENT_ALIASES, DELEGATING, Extensions
 from .keyroute import KeyRoute
 from .meter import guard, inherit_budget, limits
 from .models import (
@@ -283,7 +283,7 @@ class App:
         writable = self.ext.agents.get(role, ("", "", False))[2] and not read_only
         callback = (
             self.child
-            if delegate and role == "orchestrator" and not s.persistent and not s.continuous
+            if delegate and role in DELEGATING and not s.persistent and not s.continuous
             else None
         )
         ws = self.ws
@@ -298,6 +298,7 @@ class App:
             self.permission,
             writable=writable,
             delegate=callback,
+            report=read_only,
             secret=self.client.key,
             extensions=self.ext,
             browser=self.browser,
@@ -458,7 +459,7 @@ class App:
             if self.cfg.caffeinate:
                 keep_awake(False)
 
-    def _child(self, agent, task, *, side=False, split=1, one_shot=False):
+    def _child(self, agent, task, *, side=False, split=1, one_shot=False, name=""):
         role = self.resolve_agent(agent)
         if model_info(self.s.model)["api"] not in ("responses", "chat_completions"):
             raise Problem("Les agents nécessitent un modèle textuel.")
@@ -468,7 +469,7 @@ class App:
         session.parent = self.s.id
         session.agent = role
         inherit_budget(self.s, session, split)
-        session.name = role + " · " + " ".join(task.split())[:55]
+        session.name = " ".join(name.split())[:55] or role + " · " + " ".join(task.split())[:55]
         ui = UI(self.cfg, quiet=True, interactive=False)
         ui.secret = self.client.key
         ui.answer = lambda text: None
@@ -485,10 +486,10 @@ class App:
             raise
         return session, answer
 
-    def child(self, role, task, *, side=False, one_shot=False):
+    def child(self, role, task, *, side=False, one_shot=False, name=""):
         if not self.s.revision:
             self.saved()
-        s, answer = self._child(role, task, side=side, one_shot=one_shot)
+        s, answer = self._child(role, task, side=side, one_shot=one_shot, name=name)
         self.s.note_child(s)
         self.saved()
         self.ui.info("Agent " + role + " · " + s.short + " · " + str(s.usage["requests"]) + " appels")

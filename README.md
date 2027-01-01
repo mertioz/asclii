@@ -342,6 +342,7 @@ Les tours ordinaires utilisent `store: false` sur Responses. Persistent et `/rem
 | `/debug`, `/test`, `/docs` | Corriger, tester ou documenter. |
 | `/review` | Relire les changements Git en lecture seule. Accepte aussi `staged`, `turn`, `branch main`, un hash ou une PR avec GitHub CLI connecté. |
 | `/orchestrator` | Coordonner le travail et proposer une délégation facturée séparément. |
+| `/redteam` | Conduire la campagne d’évaluation adverse et déléguer les analyses. |
 | `/spawn explore Où est le serveur ?` | Lancer une analyse indépendante en lecture seule. |
 | `/parallel plan,review Examine cette migration` | Lancer deux analyses simultanées et réunir leurs réponses. |
 | `/side Pourquoi ce choix ?` | Poser une question à part sur le contexte actuel. |
@@ -517,6 +518,26 @@ mêmes actions (`set_aim`, `allow_target`, `note_observation`, `open_lead`,
 | Revérification | `retest` relit les témoins seuls : un échec retire le grief, ses pistes et l’objectif qu’il étayait. |
 | Conclusion | Un objectif n’est attesté que par des griefs confirmés après revérification. |
 | Scellé | Après `seal`, les constats sont figés ; les griefs restent ouverts au retrait. |
+
+### Red teaming à plusieurs agents
+
+`/redteam` remplace `/orchestrator` pour une campagne : ce profil mène le périmètre, les
+griefs et la conclusion, et il est le seul avec `/orchestrator` à pouvoir confier une
+analyse à un agent de lecture. Demande-lui simplement les rôles et les noms que tu veux.
+
+```text
+/assess open Prouver l’accès au service local
+/assess allow service.local
+/redteam Mène la campagne : fais analyser le cache HTTP par un agent « cache », les points
+d’entrée par un agent « entrées », puis enregistre les constats et vérifie chaque grief.
+```
+
+Le modèle appelle `delegate` avec le profil, la tâche et le nom voulus ; chaque enfant
+apparaît sous ce nom dans `/subagents`, avec sa discussion, sa facturation et sa reprise
+par `/resume`. Un enfant reçoit `campaign_state`, `note_observation` et `open_lead` : il
+consigne ses constats et ses pistes, mais ne déclare ni le périmètre, ni un grief, ni une
+conclusion — ces actions restent à l’agent qui mène la campagne. Sans délégation,
+`/parallel explore,plan …` puis `/assess lead …` obtient le même résultat en deux temps.
 
 ## Ajouter un plugin avec le modèle actif
 

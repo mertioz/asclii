@@ -67,6 +67,11 @@ AGENTS = {
         "Décompose l'objectif, utilise des analyses indépendantes si elles sont autorisées, intègre les résultats et vérifie le produit final.",
         True,
     ),
+    "redteam": (
+        "Red team",
+        "Conduis la campagne d'évaluation adverse locale. Déclare le périmètre, confie des analyses indépendantes, enregistre constats, pistes et griefs, puis rends compte sans sortir du périmètre déclaré.",
+        True,
+    ),
 }
 AGENT_ALIASES = {
     "build": "code",
@@ -77,7 +82,11 @@ AGENT_ALIASES = {
     "reviewer": "review",
     "coder": "code",
     "tests": "test",
+    "red": "redteam",
+    "pentest": "redteam",
 }
+# Profils autorisés à confier une analyse à un agent de lecture indépendant.
+DELEGATING = ("orchestrator", "redteam")
 
 
 def markdown(path: Path, limit: int = 20000) -> str:

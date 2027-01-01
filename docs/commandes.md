@@ -1,6 +1,6 @@
 # Commandes ASCLII
 
-Le terminal propose **116 commandes** et **11 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
+Le terminal propose **117 commandes** et **11 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
 
 Les crochets signalent les arguments facultatifs. Les commandes personnelles s’ajoutent à cette liste.
 
@@ -56,6 +56,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/parallel agent1,agent2 tâche` | Lancer jusqu’à cinq analyses indépendantes en parallèle | — |
 | `/plan [objectif]` | Planifier en lecture seule | — |
 | `/quick question` | Poser une question isolée sans outils, historique ni consignes de projet | — |
+| `/redteam [objectif]` | Conduire la campagne d’évaluation adverse locale | — |
 | `/review [uncommitted \| staged \| branch base \| commit \| PR] [consignes]` | Relire un diff Git, une branche, un commit ou une PR | — |
 | `/side [question]` | Poser une question dans une branche de lecture isolée | — |
 | `/spawn profil tâche` | Lancer un agent de lecture dans une nouvelle discussion | — |

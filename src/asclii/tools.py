@@ -101,6 +101,8 @@ ASSESS = [
         issues="string Comma separated confirmed issue references such as g1,g3",
     ),
 ]
+# Champs acceptés vides quand le modèle les omet.
+OPTIONAL = {"delegate": ("name",)}
 READ = [
     spec("harness_status", "Actions, checks and failures in this turn."),
     spec(
@@ -198,6 +200,7 @@ DELEGATE = spec(
     "Ask one independent read-only agent for a second opinion. Costs additional API calls.",
     agent="string One of review, explore, plan, ask",
     task="string Standalone task including all relevant context",
+    name="string Short name for the child session, or empty to name it from the task",
 )
 PLAN = spec(
     "update_plan",
@@ -222,6 +225,7 @@ class Toolbox:
         *,
         writable=True,
         delegate=None,
+        report=False,
         secret="",
         extensions=None,
         browser=None,
@@ -236,6 +240,7 @@ class Toolbox:
         self.before_action = None
         self.writable = writable
         self.delegate = delegate
+        self.report = report
         self.secret = secret
         self.denied = None
         self.observed = {}
@@ -274,6 +279,9 @@ class Toolbox:
                 self.specs.extend(MCP_TOOLS)
             if delegate:
                 self.specs.append(DELEGATE)
+        # Une analyse déléguée consigne ce qu'elle observe dans la campagne locale.
+        if self.report and self.permission != "read":
+            self.specs.extend(tool for tool in ASSESS if tool["name"] in assess.REPORT)
         self.index = {tool["name"]: tool for tool in self.specs}
 
     @property
@@ -292,11 +300,15 @@ class Toolbox:
         if self.before_action:
             self.before_action()
 
-    def validate(self, name: str, args: dict):
+    def validate(self, name: str, args: dict) -> dict:
         if name not in self.index:
             raise Problem("Outil absent ou non autorisé dans ce mode.")
         schema = self.index[name]["parameters"]["properties"]
         types = {"string": str, "integer": int, "boolean": bool}
+        # Un champ facultatif omis prend sa valeur vide : le schéma reste strict
+        # pour le fournisseur, l'appel local ne casse pas pour autant.
+        if isinstance(args, dict) and name in OPTIONAL:
+            args = {**{key: "" for key in OPTIONAL[name] if key not in args}, **args}
         if (
             not isinstance(args, dict)
             or args.keys() != schema.keys()
@@ -305,9 +317,10 @@ class Toolbox:
             raise Problem(f"Arguments invalides pour {name}. Format attendu  {json_string(schema)}")
         if self.secret and self.secret in json_string(args):
             raise Problem("Tentative de réutilisation d’une clé bloquée.")
+        return args
 
     def invoke(self, name: str, args: dict, commit: Callable, *, force=False) -> str:
-        self.validate(name, args)
+        args = self.validate(name, args)
         try:
             result = self._invoke(name, args, commit, force)
         except Denied:
@@ -466,10 +479,12 @@ class Toolbox:
                 raise Problem("Choisis un agent de lecture.")
             self.authorize(
                 "delegate",
-                f"Lancer un agent {a['agent']} avec facturation distincte ?\n{a['task']}",
+                f"Lancer un agent {a['agent']}"
+                + (" « " + a["name"] + " »" if a["name"] else "")
+                + f" avec facturation distincte ?\n{a['task']}",
                 force=force,
             )
-            return self.delegate(a["agent"], a["task"])
+            return self.delegate(a["agent"], a["task"], name=a["name"])
         raise Problem("Outil inconnu.")
 
 

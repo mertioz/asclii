@@ -52,6 +52,13 @@ def quick(a, arg, key):
 @command("explore", GROUP, "Explorer les fichiers et les dépendances en lecture seule", "", "[question]")
 @command("docs", GROUP, "Activer la rédaction de documentation", "", "[objectif]")
 @command("orchestrator", GROUP, "Coordonner le travail et proposer des délégations", "", "[objectif]")
+@command(
+    "redteam",
+    GROUP,
+    "Conduire la campagne d’évaluation adverse locale",
+    "",
+    "[objectif]",
+)
 def shortcut(a, arg, key):
     return agent(a, a.registry.canonical(key) + " " + arg, key)
 
