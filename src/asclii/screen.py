@@ -31,14 +31,16 @@ from prompt_toolkit.layout.processors import (
     ConditionalProcessor,
     PasswordProcessor,
 )
-from prompt_toolkit.mouse_events import MouseEventType
+from prompt_toolkit.mouse_events import MouseButton, MouseEventType
 from prompt_toolkit.styles import Style
+from prompt_toolkit.utils import get_cwidth
 
 from . import views as view
 from .common import Problem
 from .editor import CommandHistory, Suggestions, depth, plugin_hint
 from .idle import ActivityInput, Idle
 from .picker import Picker
+from .processes import clipboard
 
 
 @dataclass
@@ -53,26 +55,117 @@ class Request:
     event: threading.Event = field(default_factory=threading.Event)
 
 
+@dataclass
+class Selection:
+    """Copie des lignes visibles au début du geste, même si la réponse continue d’arriver."""
+
+    rows: list[view.Line]
+    start: tuple[int, int]
+    end: tuple[int, int]
+    dragging: bool = True
+
+    def render(self):
+        (top, left), (bottom, right) = sorted((self.start, self.end))
+        rows = self.rows.copy()
+        lines = []
+        # prompt_toolkit fournit des indices de caractères après conversion des cellules larges.
+        for y in range(top, bottom + 1):
+            fragments = []
+            text = []
+            offset = 0
+            for style, part in rows[y]:
+                a = max(0, left - offset) if y == top else 0
+                b = min(len(part), right + 1 - offset) if y == bottom else len(part)
+                offset += len(part)
+                if a >= b or "class:message" not in style:
+                    fragments.append((style, part))
+                    continue
+                while b < len(part) and get_cwidth(part[b]) == 0:
+                    b += 1
+                if a:
+                    fragments.append((style, part[:a]))
+                fragments.append((style + " reverse", part[a:b]))
+                text.append(part[a:b])
+                if b < len(part):
+                    fragments.append((style, part[b:]))
+            rows[y] = fragments
+            lines.append("".join(text).rstrip())
+        return rows, "\n".join(lines).strip("\n")
+
+
+class Composer(BufferControl):
+    def __init__(self, board, **kwargs):
+        self.board = board
+        super().__init__(**kwargs)
+
+    def mouse_handler(self, mouse_event):
+        if mouse_event.event_type == MouseEventType.MOUSE_DOWN:
+            if mouse_event.button == MouseButton.RIGHT and self.board.has_selection():
+                self.board.copy_selection()
+                return None
+            self.board.selection = None
+        return super().mouse_handler(mouse_event)
+
+
 class Pane(UIControl):
     def __init__(self, board, footer=False):
         self.board = board
         self.footer = footer
+        self.rows = []
+        self.size = None
 
     def mouse_handler(self, mouse_event):
-        if self.board.mode == "read" and mouse_event.event_type in (
-            MouseEventType.SCROLL_UP,
-            MouseEventType.SCROLL_DOWN,
-        ):
-            step = 3 if mouse_event.event_type == MouseEventType.SCROLL_UP else -3
-            self.board.scroll = max(0, self.board.scroll + step)
+        board = self.board
+        event = mouse_event.event_type
+        if board.mode not in ("read", "work") or board.idle.active:
+            return NotImplemented
+        if event in (MouseEventType.SCROLL_UP, MouseEventType.SCROLL_DOWN):
+            board.selection = None
+            step = 3 if event == MouseEventType.SCROLL_UP else -3
+            board.scroll = max(0, board.scroll + step)
             return None
-        return NotImplemented
+        if self.footer or not self.rows:
+            return NotImplemented
+        point = (mouse_event.position.y, mouse_event.position.x)
+        if not 0 <= point[0] < len(self.rows):
+            return NotImplemented
+        if event == MouseEventType.MOUSE_DOWN:
+            if mouse_event.button == MouseButton.RIGHT and board.has_selection():
+                board.copy_selection()
+            elif mouse_event.button == MouseButton.LEFT:
+                board.buffer.exit_selection()
+                board.copy_status = ("", 0.0)
+                board.selection = Selection(self.rows, point, point)
+            else:
+                return NotImplemented
+        elif (
+            board.selection
+            and board.selection.dragging
+            and event in (MouseEventType.MOUSE_MOVE, MouseEventType.MOUSE_UP)
+        ):
+            board.selection.end = point
+            if event == MouseEventType.MOUSE_UP:
+                board.selection.dragging = False
+                if board.selection.start == point or not board.selection.render()[1]:
+                    board.selection = None
+        else:
+            return NotImplemented
+        return None
 
     def create_content(self, width, height):
         if not width or not height:
             return UIContent(line_count=0)
         try:
-            rows = self.board.footer(width, height) if self.footer else self.board.draw(width, height)
+            if self.footer:
+                rows = self.board.footer(width, height)
+            else:
+                if self.size != (width, height):
+                    self.board.selection = None
+                    self.size = (width, height)
+                if self.board.selection:
+                    rows, _ = self.board.selection.render()
+                else:
+                    rows = self.rows = self.board.draw(width, height)
         except Exception as exc:
             self.board.last_error = exc
             rows = [[("", self.board.ui.clean(str(exc))[:width])]]
@@ -92,6 +185,8 @@ class Screen:
         self.preview = False
         self.req = None
         self.entries = []
+        self.selection = None
+        self.copy_status = ("", 0.0)
         self.scroll = 0
         self.skip_menu = False
         self.highlight = -1
@@ -167,6 +262,7 @@ class Screen:
     def available(self):
         return (
             self.mode == "read"
+            and self.selection is None
             and self.ui.activity is None
             and not self.answer_until
             and self.host.s.pending.get("stage") != "poll"
@@ -214,7 +310,8 @@ class Screen:
             read_only=Condition(lambda: self.mode in ("work", "demo")),
             on_text_changed=self._changed,
         )
-        self.control = BufferControl(
+        self.control = Composer(
+            self,
             buffer=self.buffer,
             input_processors=[
                 ConditionalProcessor(
@@ -285,7 +382,7 @@ class Screen:
             color_depth=depth(self.ui),
             full_screen=True,
             input=ActivityInput(create_input(), self),
-            mouse_support=Condition(lambda: self.mode == "read"),
+            mouse_support=Condition(lambda: self.mode in ("read", "work")),
             erase_when_done=False,
             include_default_pygments_style=False,
             style=Style.from_dict({"selected-text": "reverse"}),
@@ -307,6 +404,7 @@ class Screen:
         return "@" in value or value.startswith(("/read ", "/mention "))
 
     def _changed(self, buffer):
+        self.selection = None
         self.highlight = -1
         self.skip_menu = False
         self._query = None
@@ -345,7 +443,8 @@ class Screen:
                 msg = {"think": "Réflexion", "speak": "Réponse en cours", "tool": "Traitement"}.get(
                     phase, "Travail en cours"
                 )
-                return [(p.marker, "  ● "), (p.muted, " " + msg), (p.faint, "    Ctrl+C pour interrompre")]
+                hint = "Ctrl+Alt+C pour copier" if self.has_selection() else "Ctrl+C pour interrompre"
+                return [(p.marker, "  ● "), (p.muted, " " + msg), (p.faint, "    " + hint)]
             return [(p.faint, "  ·")]
         if self.mode == "demo":
             return [(p.accent2, "  ◇  "), (p.muted, "Aperçu local"), (p.faint, "    Échap pour fermer")]
@@ -382,12 +481,47 @@ class Screen:
             hint = self.req.title
         return [(p.faint, view.shorten(hint, max(1, self.app.output.get_size().columns - 12)))]
 
+    def has_selection(self):
+        return self.mode in ("read", "work") and bool(self.selection or self.buffer.selection_state)
+
+    def copy_selection(self):
+        if not self.has_selection():
+            return
+        if self.selection:
+            _, text = self.selection.render()
+        else:
+            _, data = self.buffer.document.cut_selection()
+            text = data.text
+        if not text:
+            return
+        try:
+            clipboard(text)
+        except Problem as exc:
+            self.copy_status = (str(exc), time.monotonic() + 4)
+            return
+        self.selection = None
+        self.buffer.exit_selection()
+        self.copy_status = ("Sélection copiée", time.monotonic() + 2)
+
     def _bindings(self):
         keys = KeyBindings()
 
+        # Alt préfixe Ctrl+C par Échap sur un terminal classique. Intercepter la
+        # séquence entière, y compris sans sélection, avant la commande d’arrêt.
+        @keys.add("escape", "c-c", eager=True)
+        @keys.add("escape", *"[99;7u", eager=True)
+        @keys.add("escape", *"[27;7;99~", eager=True)
+        def copy(e):
+            self.copy_selection()
+
         @keys.add("c-c", eager=True)
         def interrupt(e):
-            if self.req:
+            if self.has_selection():
+                self.copy_status = (
+                    "Ctrl+Alt+C pour copier · Échap pour désélectionner",
+                    time.monotonic() + 2,
+                )
+            elif self.req:
                 if self.mode == "read":
                     self.buffer.reset()
                     self.scroll = 0
@@ -414,15 +548,22 @@ class Screen:
             if self.mode in ("read", "ask") and not self.req_secret:
                 self.buffer.insert_text("\n")
 
-        @keys.add("escape", eager=True, filter=Condition(lambda: self.mode not in ("read", "work")))
         @keys.add(
             "escape",
             filter=Condition(
-                lambda: self.mode == "read" and (not self.host.cfg.vim or bool(self._completions()))
+                lambda: (
+                    self.has_selection()
+                    or self.mode not in ("read", "work")
+                    or (self.mode == "read" and (not self.host.cfg.vim or bool(self._completions())))
+                )
             ),
         )
         def escape(e):
-            if self.picker or self.mode == "demo":
+            if self.has_selection():
+                self.selection = None
+                self.buffer.exit_selection()
+                self.copy_status = ("", 0.0)
+            elif self.picker or self.mode == "demo":
                 self.finish(None)
             elif self.mode in ("ask", "confirm"):
                 self.finish(None, KeyboardInterrupt())
@@ -462,6 +603,7 @@ class Screen:
         @keys.add("pageup")
         @keys.add("pagedown")
         def page(e):
+            self.selection = None
             up = e.key_sequence[0].key == "pageup"
             if self.picker:
                 self.picker.move(-8 if up else 8)
@@ -471,6 +613,7 @@ class Screen:
 
         @keys.add("end", filter=Condition(lambda: bool(self.scroll)))
         def to_end(e):
+            self.selection = None
             self.scroll = 0
 
         @keys.add("tab")
@@ -495,6 +638,7 @@ class Screen:
 
         @keys.add("c-l")
         def wipe(e):
+            self.selection = None
             if self.mode == "read":
                 self.entries = []
                 self.scroll = 0
@@ -559,6 +703,8 @@ class Screen:
             req.error = Problem("Une autre saisie est active.")
             req.event.set()
             return
+        selection = self.selection if req.mode == "read" else None
+        self.selection = None
         self.req = req
         self._action = False
         self.highlight = -1
@@ -574,6 +720,7 @@ class Screen:
             self.demo_start = self._picker_time
         self.buffer.history = self._history if req.mode == "read" else InMemoryHistory()
         self.buffer.reset(Document(req.initial))
+        self.selection = selection
         self.app.editing_mode = (
             EditingMode.VI if req.mode == "read" and self.host.cfg.vim else EditingMode.EMACS
         )
@@ -588,6 +735,7 @@ class Screen:
         req.error = error
         self.buffer.reset()
         self.req = None
+        self.selection = None
         self._action = True
         self._cancel_sent = False
         self.scroll = 0
@@ -688,7 +836,7 @@ class Screen:
         for i, row in enumerate(lines):
             page.at(0, i, row)
         if self.toast[0] and page.h:
-            page.at(0, page.h - 1, [(p.accent2, view.shorten(self.toast[0], page.w))])
+            page.at(0, page.h - 1, [(p.accent2 + " class:message", view.shorten(self.toast[0], page.w))])
 
     def _working(self, page, p, activity, now):
         cfg = self.host.cfg
@@ -711,7 +859,9 @@ class Screen:
             if self._tail_key != key:
                 safe = self.ui.clean(text[-4500:])
                 kind = "answer" if phase == "speak" else "tool_result"
-                self._tail_rows = view.Entry(kind, safe + "▏").lines(p, page.w, True)
+                self._tail_rows = view.Entry(kind, safe).lines(p, page.w, True)
+                if self._tail_rows:
+                    self._tail_rows[-1].append((p.fg, "▏"))
                 self._tail_key = key
             tail = self._tail_rows[-max(2, remaining - 1) :]
         before = self._timeline(page.w, max(0, remaining - len(tail) - 1), p)
@@ -796,7 +946,8 @@ class Screen:
             return sheet.lines
         top = 3 if height > 15 else 2 if height >= 7 else 0
         if top:
-            sheet.at(0, top - 2, view.identity(self.host, width, p))
+            identity = view.identity(self.host, width, p)
+            sheet.at(0, top - 2, [(ink + " class:message", text) for ink, text in identity])
         body = view.Sheet(width, max(1, height - top))
         mode = self.mode
         cfg = self.host.cfg
@@ -883,7 +1034,11 @@ class Screen:
         sheet = view.Sheet(width, height)
         if self.idle.active:
             return sheet.lines
-        if self.mode == "theme":
+        if self.mode in ("read", "work") and self.copy_status[1] > time.monotonic():
+            line = [(p.accent2, self.copy_status[0])]
+        elif self.has_selection():
+            line = [(p.accent2, "Ctrl+Alt+C  copier"), (p.muted, "    Échap  désélectionner")]
+        elif self.mode == "theme":
             if self.picker.tab == 1:
                 action = "Entrée  seconde couleur"
             else:

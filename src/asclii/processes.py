@@ -210,20 +210,41 @@ def keep_awake(on: bool):
             raise Problem("Windows a refusé la demande de maintien en éveil.")
 
 
+# Klipper est disponible sur Plasma même sans wl-clipboard. Le texte passe par
+# stdin pour ne jamais figurer dans la ligne de commande du processus.
+_KLIPPER = """
+import dbus, sys
+service = dbus.SessionBus().get_object("org.kde.klipper", "/klipper")
+service.setClipboardContents(sys.stdin.buffer.read().decode("utf-8"),
+                             dbus_interface="org.kde.klipper.klipper")
+"""
+
+
 def clipboard(text: str):
+    data = text.encode("utf-8")
     if os.name == "nt":
         program = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "clip.exe"
-        result = subprocess.run(
-            [str(program)],
-            input=text.encode("utf-16le"),
-            capture_output=True,
-            timeout=10,
-            creationflags=HIDDEN,
-        )
+        args = [str(program)]
+        data = text.encode("utf-16le")
+    elif program := shutil.which("pbcopy") or shutil.which("wl-copy"):
+        args = [program]
+    elif "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "") and Path("/usr/bin/python3").is_file():
+        args = ["/usr/bin/python3", "-IB", "-c", _KLIPPER]
+    elif program := shutil.which("xclip"):
+        args = [program, "-selection", "clipboard"]
+    elif program := shutil.which("xsel"):
+        args = [program, "--clipboard", "--input"]
     else:
-        program = shutil.which("pbcopy") or shutil.which("wl-copy")
-        if not program:
-            raise Problem("Presse-papiers indisponible. Utilise /export.")
-        result = subprocess.run([program], input=text.encode(), capture_output=True, timeout=10)
-    if result.returncode:
-        raise Problem("Presse-papiers indisponible. Utilise /export.")
+        raise Problem("Presse-papiers indisponible. Utilise la sélection du terminal ou /export.")
+    try:
+        subprocess.run(
+            args,
+            input=data,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            creationflags=HIDDEN,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Problem("Échec de la copie. Utilise la sélection du terminal ou /export.") from exc

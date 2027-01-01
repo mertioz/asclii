@@ -420,7 +420,8 @@ def _render_rich(renderable, width, p):
                     fg = p.muted
                 if style.bgcolor and not style.bgcolor.is_default:
                     add += " bg:" + p.panel
-            parts.append((fg + add, safe_text(seg.text)))
+            # Le préfixe, l’heure et le dessin dans la marge restent hors de la sélection.
+            parts.append((fg + add + " class:message", safe_text(seg.text)))
         lines.append(parts)
     return lines
 

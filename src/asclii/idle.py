@@ -31,7 +31,7 @@ class Idle:
 
 def _movement(key):
     if key.key == Keys.WindowsMouseEvent:
-        return ";MOUSE_MOVE;" in key.data
+        return key.data.startswith("NONE;MOUSE_MOVE;")
     if key.key == Keys.Vt100MouseEvent:
         # X10, SGR et urxvt. Le bit 32 distingue un mouvement d'un clic.
         data = key.data[2:]
@@ -42,7 +42,7 @@ def _movement(key):
                 code = int(data[1:].partition(";")[0])
             else:
                 code = int(data.partition(";")[0]) - 32
-            return bool(code & 32)
+            return bool(code & 32) and (code & 3) == 3
         except (ValueError, IndexError):
             return True
     return False

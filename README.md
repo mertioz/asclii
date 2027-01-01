@@ -102,7 +102,9 @@ ASCLII compare les numéros de version, télécharge uniquement l’installateur
 | `Ctrl+G` / `Ctrl+T` | Choisir le modèle ou le profil de l’agent. |
 | `Ctrl+R` / `Ctrl+N` | Reprendre une discussion ou en ouvrir une nouvelle. |
 | `Ctrl+O` | Copier la dernière réponse. |
-| `Ctrl+C` | Annuler la saisie ou interrompre le suivi en cours. |
+| Clic gauche et glisser | Sélectionner une partie du fil ou du brouillon. Le texte sélectionné reste en place pendant la génération. |
+| `Ctrl+Alt+C` ou clic droit | Copier la sélection. `Échap` la retire. |
+| `Ctrl+C` sans sélection | Annuler la saisie ou interrompre le suivi en cours. |
 | `Page précédente` / `Page suivante` | Remonter ou redescendre dans une réponse et dans les listes. |
 | `Fin` | Revenir en bas du fil. |
 | `Ctrl+L` | Dégager l’écran et retrouver la fleur. La conversation est conservée. |

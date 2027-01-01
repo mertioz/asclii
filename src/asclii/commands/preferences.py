@@ -364,7 +364,8 @@ def keymap(a, arg, key):
             + [
                 ("Compléter", "Tab"),
                 ("Nouvelle ligne", "Alt+Entrée"),
-                ("Interrompre", "Ctrl+C"),
+                ("Copier la sélection", "Ctrl+Alt+C"),
+                ("Interrompre", "Ctrl+C sans sélection"),
                 ("Quitter", "Ctrl+D sur ligne vide"),
             ],
         )
