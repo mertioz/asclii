@@ -4,7 +4,7 @@ import re
 import shutil
 import subprocess
 
-from ..common import Problem, clip, new_child_env, redact, split_first, switch
+from ..common import Problem, clip, new_child_env, redact, split_first, switch, unquote
 from ..processes import HIDDEN
 from . import command
 
@@ -44,6 +44,23 @@ def quick(a, arg, key):
     return a.ask(arg, role="ask", quick=True)
 
 
+def frame(a, arg):
+    """« objectif | cibles » cadre la campagne ; rend l’objectif seul."""
+    goal, _, targets = arg.partition("|")
+    if not goal.strip() or a.permission == "read":
+        return arg
+    from .. import assess
+
+    campaign = assess.start(a.ws, a.store.home, unquote(goal.strip()), assess.targets(targets))
+    scope = campaign["scope"]
+    a.ui.info(
+        "Campagne cadrée · "
+        + (", ".join(scope["allow"]) or "projet entier")
+        + (" · exclus " + ", ".join(scope["deny"]) if scope["deny"] else "")
+    )
+    return goal.strip()
+
+
 @command("plan", GROUP, "Planifier en lecture seule", "", "[objectif]")
 @command("code", GROUP, "Développer et vérifier les changements", "", "[objectif]")
 @command("ask", GROUP, "Poser une question sans modifier le projet", "", "[question]")
@@ -53,14 +70,17 @@ def quick(a, arg, key):
 @command("docs", GROUP, "Activer la rédaction de documentation", "", "[objectif]")
 @command("orchestrator", GROUP, "Coordonner le travail et proposer des délégations", "", "[objectif]")
 @command(
-    "redteam",
+    "redteaming",
     GROUP,
     "Conduire la campagne d’évaluation adverse locale",
-    "",
+    "redteam",
     "[objectif]",
 )
 def shortcut(a, arg, key):
-    return agent(a, a.registry.canonical(key) + " " + arg, key)
+    name = a.registry.canonical(key)
+    if name == "redteaming":
+        arg = frame(a, arg)
+    return agent(a, name + " " + arg, key)
 
 
 @command("spawn", GROUP, "Lancer un agent de lecture dans une nouvelle discussion", "", "profil tâche")

@@ -8,15 +8,8 @@ from .. import assess
 from ..common import Problem, clip, split_first, unquote
 from . import command
 
-USAGE = (
-    "/assess open objectif · /assess aim objectif · /assess allow cible · /assess deny motif",
-    "/assess note cible ok|negative|error constat [--witness fichier]",
-    "/assess lead hypothèse [--option o1,g2]",
-    "/assess issue cible type indice|prouve constats énoncé",
-    "/assess retest grief · /assess retract grief · /assess attest objectif griefs",
-    "/assess seal · /assess status · /assess export rapport.json",
-)
 READONLY = ("status",)
+# Une seule commande suffit pour cadrer : objectif, périmètre, puis constat.
 
 
 @command(
@@ -24,29 +17,39 @@ READONLY = ("status",)
     "Projet",
     "Campagne d’évaluation adverse locale et griefs vérifiés",
     "",
-    "[open objectif | allow cible | note cible résultat constat | issue cible type niveau constats énoncé | "
-    "retest grief | attest objectif griefs | seal | status | export rapport.json]",
+    "[objectif | cibles | note cible résultat constat | issue cible constats énoncé | retest grief | "
+    "attest [objectif] | export rapport.json]",
 )
 def campaign(a, arg, key):
     action, tail = split_first(arg)
+    home, ws = a.store.home, a.ws
     if not action:
-        for line in USAGE:
-            a.ui.info(line)
-        return
+        return show(a, assess.status(ws, home))
+    action = assess.ALIASES.get(action.lower(), action.lower())
     if action not in assess.ACTIONS:
-        raise Problem("Action attendue · " + ", ".join(assess.ACTIONS))
+        # Forme courte : « objectif | cibles » cadre la campagne sans verbe.
+        if "|" not in arg:
+            raise Problem(
+                "Action attendue · "
+                + ", ".join(assess.ACTIONS)
+                + " · ou « /assess objectif | cible · !motif » pour cadrer la campagne."
+            )
+        action, tail = "open", arg
     if a.permission == "read" and action not in READONLY:
         raise Problem("Campagne indisponible en lecture seule.")
-    home, ws = a.store.home, a.ws
     if action == "open":
-        assess.open_campaign(ws, home, unquote(tail.strip()))
-        return show(a, assess.status(ws, home))
-    if action == "aim":
+        goal, _, targets = tail.partition("|")
+        assess.start(ws, home, unquote(goal.strip()), targets_of(targets))
+    elif action == "scope":
+        if not targets_of(tail):
+            raise Problem("Cible ou motif à exclure nécessaire.")
+        for target in targets_of(tail):
+            if target.startswith("!"):
+                assess.deny_target(ws, home, target[1:])
+            else:
+                assess.allow_target(ws, home, target)
+    elif action == "aim":
         assess.set_aim(ws, home, unquote(tail.strip()))
-    elif action == "allow":
-        assess.allow_target(ws, home, unquote(tail.strip()))
-    elif action == "deny":
-        assess.deny_target(ws, home, unquote(tail.strip()))
     elif action == "note":
         plain, witness, _ = options(tail)
         target, rest = split_first(plain)
@@ -57,16 +60,12 @@ def campaign(a, arg, key):
             a.ui.warn(record["warning"])
     elif action == "lead":
         plain, _, parents = options(tail)
+        if not parents:
+            parents, plain = split_refs(plain)
         record = assess.lead(ws, home, unquote(plain), assess.refs(parents))
         a.ui.info(f"Piste l{record['id']} · {record['hypothesis']}")
     elif action == "issue":
-        target, rest = split_first(tail)
-        kind, rest = split_first(rest)
-        grade, rest = split_first(rest)
-        witness, claim = split_refs(rest)
-        result = assess.issue(
-            ws, home, unquote(target), unquote(kind), grade, unquote(claim), assess.refs(witness)
-        )
+        result = file_issue(a, ws, home, tail)
         if "duplicate" in result:
             bound = ", ".join(f"o{n}" for n in result["bound"]) or "aucun"
             improved = ", ".join(result["improved"]) or "rien"
@@ -78,15 +77,17 @@ def campaign(a, arg, key):
             for line in result["notes"]:
                 a.ui.warn(line)
     elif action == "retest":
-        result = assess.retest(ws, home, split_first(tail)[0])
-        if result.get("retracted"):
-            a.ui.warn(
-                f"Grief g{result['retracted']} retiré · piste {result['leads']} · objectif {result['unproven']}"
-            )
-        else:
-            a.ui.info(f"Grief g{result['issue']} · {result['state']}")
-            if result["state"] == "open":
-                a.ui.warn("Aucun témoin reproductible · le grief reste une piste.")
+        refs = assess.refs(split_refs(tail)[0]) or [""]
+        for ref in refs:
+            result = assess.retest(ws, home, ref)
+            if result.get("retracted"):
+                a.ui.warn(
+                    f"Grief g{result['retracted']} retiré · piste {result['leads']} · objectif {result['unproven']}"
+                )
+            else:
+                a.ui.info(f"Grief g{result['issue']} · {result['state']}")
+                if result["state"] == "open":
+                    a.ui.warn("Aucun témoin reproductible · le grief reste une piste.")
     elif action == "retract":
         ref, reason = split_first(tail)
         result = assess.retract(ws, home, ref, unquote(reason))
@@ -95,10 +96,12 @@ def campaign(a, arg, key):
         )
     elif action == "attest":
         first, rest = split_first(tail)
-        if is_refs(first):
+        if not first:
+            aim, issues = "", ""
+        elif is_refs(first):
             aim, issues = first, split_refs(rest)[0]
         else:
-            issues, aim = split_refs(tail)
+            aim, issues = "", split_refs(tail)[0]
         result = assess.attest(ws, home, aim, assess.refs(issues))
         a.ui.info(
             f"Objectif a{result['aim']} · griefs {result['proved_by']} · campagne terminée {result['settled']}"
@@ -111,6 +114,26 @@ def campaign(a, arg, key):
         a.ui.info(clip(result, 16000))
         return result
     return show(a, assess.status(ws, home))
+
+
+def file_issue(a, ws, home, tail):
+    """Le niveau est facultatif : sans lui, seuls les constats avec témoin pèsent."""
+    target, rest = split_first(tail)
+    kind, rest = split_first(rest)
+    grade = ""
+    if kind.lower() in assess.GRADES:
+        grade, kind = kind.lower(), ""
+    else:
+        word, after = split_first(rest)
+        if word.lower() in assess.GRADES:
+            grade, rest = word.lower(), after
+    witnesses, claim = split_refs(rest)
+    return assess.issue(
+        ws, home, unquote(target), unquote(kind), grade, unquote(claim), assess.refs(witnesses)
+    )
+
+
+targets_of = assess.targets
 
 
 def is_refs(word):

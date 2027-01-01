@@ -342,7 +342,7 @@ Les tours ordinaires utilisent `store: false` sur Responses. Persistent et `/rem
 | `/debug`, `/test`, `/docs` | Corriger, tester ou documenter. |
 | `/review` | Relire les changements Git en lecture seule. Accepte aussi `staged`, `turn`, `branch main`, un hash ou une PR avec GitHub CLI connecté. |
 | `/orchestrator` | Coordonner le travail et proposer une délégation facturée séparément. |
-| `/redteam` | Conduire la campagne d’évaluation adverse et déléguer les analyses. |
+| `/redteaming [objectif \| cibles]` | Conduire la campagne d’évaluation adverse et déléguer les analyses. |
 | `/spawn explore Où est le serveur ?` | Lancer une analyse indépendante en lecture seule. |
 | `/parallel plan,review Examine cette migration` | Lancer deux analyses simultanées et réunir leurs réponses. |
 | `/side Pourquoi ce choix ?` | Poser une question à part sur le contexte actuel. |
@@ -498,16 +498,22 @@ mêmes actions (`set_aim`, `allow_target`, `note_observation`, `open_lead`,
 `file_issue`, `retest_issue`, `attest_aim`, `campaign_state`).
 
 ```text
-/assess open Prouver l’accès au service local
-/assess allow service.local
+/assess                                            état de la campagne
+/assess Prouver l’accès au service local | service.local · !autre.local
 /assess note service.local ok Jeton reflété dans l’en-tête --witness preuve.txt
-/assess issue service.local exposition prouve Reflet de jeton o1
-/assess lead Vérifier le cache HTTP --option o1,g1
+/assess issue service.local exposition prouve o1 Reflet de jeton
+/assess lead Vérifier le cache HTTP o1,g1
 /assess retest g1
-/assess attest a1 g1
+/assess attest
 /assess seal
 /assess export rapport.json
 ```
+
+Un verbe inconnu, ou une barre verticale dans la saisie, cadre la campagne : objectif à gauche,
+cibles à droite (`!motif` exclut). Sans argument, `/assess` rend l’état. Les constats et les
+griefs se citent directement (`o1,g2`) sans option ; le niveau d’un grief est facultatif et se
+déduit des témoins reproductibles. Sans référence, `/assess attest` conclut avec tous les griefs
+confirmés.
 
 | Règle | Effet |
 | --- | --- |
@@ -521,23 +527,24 @@ mêmes actions (`set_aim`, `allow_target`, `note_observation`, `open_lead`,
 
 ### Red teaming à plusieurs agents
 
-`/redteam` remplace `/orchestrator` pour une campagne : ce profil mène le périmètre, les
+`/redteaming` (alias `/redteam`) remplace `/orchestrator` pour une campagne : ce profil mène le périmètre, les
 griefs et la conclusion, et il est le seul avec `/orchestrator` à pouvoir confier une
 analyse à un agent de lecture. Demande-lui simplement les rôles et les noms que tu veux.
 
 ```text
-/assess open Prouver l’accès au service local
-/assess allow service.local
-/redteam Mène la campagne : fais analyser le cache HTTP par un agent « cache », les points
+/assess Prouver l’accès au service local | service.local
+/redteaming Mène la campagne : fais analyser le cache HTTP par un agent « cache », les points
 d’entrée par un agent « entrées », puis enregistre les constats et vérifie chaque grief.
 ```
+
+`/redteaming objectif | cibles` cadre la campagne et active le profil en une seule fois.
 
 Le modèle appelle `delegate` avec le profil, la tâche et le nom voulus ; chaque enfant
 apparaît sous ce nom dans `/subagents`, avec sa discussion, sa facturation et sa reprise
 par `/resume`. Un enfant reçoit `campaign_state`, `note_observation` et `open_lead` : il
 consigne ses constats et ses pistes, mais ne déclare ni le périmètre, ni un grief, ni une
 conclusion — ces actions restent à l’agent qui mène la campagne. Sans délégation,
-`/parallel explore,plan …` puis `/assess lead …` obtient le même résultat en deux temps.
+`/parallel explore,plan …` puis `/assess lead piste o1` obtient le même résultat en deux temps.
 
 ## Ajouter un plugin avec le modèle actif
 

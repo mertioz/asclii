@@ -12,14 +12,13 @@ from __future__ import annotations
 
 import re
 
-from .common import Problem, atomic_write, clip, fingerprint, json_string, load_json, timestamp
+from .common import Problem, atomic_write, clip, fingerprint, json_string, load_json, timestamp, unquote
 from .cyber import digest
 
 ACTIONS = (
     "open",
+    "scope",
     "aim",
-    "allow",
-    "deny",
     "note",
     "lead",
     "issue",
@@ -30,7 +29,27 @@ ACTIONS = (
     "status",
     "export",
 )
+# Anciennes écritures et formes courtes, ramenées à l’action canonique.
+ALIASES = {
+    "allow": "scope",
+    "deny": "scope",
+    "obs": "note",
+    "find": "issue",
+    "verify": "retest",
+    "withdraw": "retract",
+    "close": "attest",
+}
 OUTCOMES = ("ok", "negative", "error")
+# Formes tapées à la main, ramenées aux trois résultats canoniques.
+OUTCOME_ALIASES = {
+    "ok": "ok",
+    "ko": "negative",
+    "non": "negative",
+    "negative": "negative",
+    "err": "error",
+    "error": "error",
+    "erreur": "error",
+}
 GRADES = ("indice", "prouve")
 RANKS = {"indice": 1, "prouve": 2}
 TOOLS = (
@@ -69,15 +88,44 @@ def blank(ws):
     }
 
 
-def open_campaign(ws, home, goal=""):
-    current = load_json(path(ws, home), None)
-    if current and current.get("root") == str(ws.root):
-        raise Problem("Campagne déjà ouverte. Continue ou consulte /assess status.")
-    campaign = blank(ws)
-    if goal.strip():
+def _current(ws, home):
+    """Registre du projet, ouvert dès la première déclaration de cadre."""
+    campaign = load_json(path(ws, home), None)
+    if not campaign or campaign.get("root") != str(ws.root):
+        return blank(ws)
+    return campaign
+
+
+def start(ws, home, goal="", targets=()):
+    """Ouvre la campagne ou la reprend : rappeler open n’efface rien."""
+    campaign = _current(ws, home)
+    frozen(campaign)
+    goal = clip(goal.strip(), 600)
+    if goal and not any(item["text"].casefold() == goal.casefold() for item in campaign["aims"]):
         campaign["aims"].append(_aim(campaign, goal))
+    for target in targets:
+        _scope(campaign, target)
     save(ws, home, campaign)
     return campaign
+
+
+def _scope(campaign, target):
+    """Une cible entre dans le périmètre, un motif préfixé « ! » en sort."""
+    target = target.strip().strip("/")
+    deny = target.startswith("!")
+    target = target.lstrip("!").strip().strip("/")
+    if not target:
+        return campaign["scope"]
+    scope = campaign["scope"]
+    if deny:
+        if target not in scope["deny"]:
+            scope["deny"].append(target)
+        return scope
+    if target not in scope["allow"]:
+        scope["allow"].append(target)
+    if target in scope["intel"]:
+        scope["intel"].remove(target)
+    return scope
 
 
 def load(ws, home):
@@ -171,7 +219,7 @@ def aim_of(campaign, ref):
 
 
 def set_aim(ws, home, text):
-    campaign = load(ws, home)
+    campaign = _current(ws, home)
     frozen(campaign)
     text = clip(text.strip(), 600)
     if not text:
@@ -185,27 +233,23 @@ def set_aim(ws, home, text):
 
 
 def allow_target(ws, home, target):
-    campaign = load(ws, home)
+    campaign = _current(ws, home)
     frozen(campaign)
-    target = target.strip().strip("/")
+    target = target.strip().lstrip("!").strip().strip("/")
     if not target:
         raise Problem("Cible ou motif nécessaire.")
-    if target not in campaign["scope"]["allow"]:
-        campaign["scope"]["allow"].append(target)
-    if target in campaign["scope"]["intel"]:
-        campaign["scope"]["intel"].remove(target)
+    _scope(campaign, target)
     save(ws, home, campaign)
     return {"allow": campaign["scope"]["allow"]}
 
 
 def deny_target(ws, home, pattern):
-    campaign = load(ws, home)
+    campaign = _current(ws, home)
     frozen(campaign)
-    pattern = pattern.strip().strip("/")
+    pattern = pattern.strip().lstrip("!").strip().strip("/")
     if not pattern:
         raise Problem("Motif à exclure nécessaire.")
-    if pattern not in campaign["scope"]["deny"]:
-        campaign["scope"]["deny"].append(pattern)
+    _scope(campaign, "!" + pattern)
     save(ws, home, campaign)
     return {"deny": campaign["scope"]["deny"]}
 
@@ -213,9 +257,9 @@ def deny_target(ws, home, pattern):
 def note(ws, home, target, outcome, detail, *, witness="", actor="", method=""):
     campaign = load(ws, home)
     frozen(campaign)
-    outcome = outcome.strip().lower()
+    outcome = OUTCOME_ALIASES.get(outcome.strip().lower(), outcome.strip().lower())
     if outcome not in OUTCOMES:
-        raise Problem("Résultat attendu · " + ", ".join(OUTCOMES) + ".")
+        raise Problem("Résultat attendu · ok, ko ou err.")
     target, detail = target.strip(), clip(detail.strip(), 2000)
     if not target or not detail:
         raise Problem("Cible et constat nécessaires.")
@@ -284,16 +328,16 @@ def mark_of(target, kind, claim):
 
 def issue(ws, home, target, kind, grade, claim, witnesses=()):
     campaign = load(ws, home)
-    grade = grade.strip().lower()
-    if grade not in GRADES:
-        raise Problem("Niveau attendu · " + ", ".join(GRADES) + ".")
-    target, kind, claim = target.strip(), kind.strip(), clip(claim.strip(), 2000)
-    if not target or not kind or not claim:
-        raise Problem("Cible, type et énoncé nécessaires.")
+    target, kind, claim = target.strip(), kind.strip() or "constat", clip(claim.strip(), 2000)
+    if not target or not claim:
+        raise Problem("Cible et énoncé nécessaires.")
+    declared = grade.strip().lower()
+    if declared and declared not in GRADES:
+        raise Problem("Niveau attendu · " + ", ".join(GRADES) + ", ou vide pour le déduire.")
     if not covered(campaign, target):
         raise Problem(
-            f"Hors périmètre · {target} reste un renseignement. Déclare la cible avec allow_target "
-            "avant de consigner un grief."
+            f"Hors périmètre · {target} reste un renseignement. Déclare la cible avec "
+            "/assess scope ou « /assess objectif | cible » avant de consigner un grief."
         )
     if not witnesses:
         raise Problem("Aucun grief sans constat. Enregistre d’abord une observation.")
@@ -307,7 +351,9 @@ def issue(ws, home, target, kind, grade, claim, witnesses=()):
             raise Problem(f"Le constat o{number} est « {observation['outcome']} » · il ne prouve rien.")
         if observation not in chosen:
             chosen.append(observation)
-    declared, repro = grade, any(item["witness"]["sha256"] for item in chosen)
+    repro = any(item["witness"]["sha256"] for item in chosen)
+    # Sans niveau déclaré, seuls les constats porteurs d’un témoin donnent un grief prouvé.
+    grade = declared or ("prouve" if repro else "indice")
     notes = []
     if grade == "prouve" and not repro:
         grade = "indice"
@@ -405,11 +451,16 @@ def retest(ws, home, ref):
     return {"issue": number, "state": record["state"], "held": held, "missed": []}
 
 
-def attest(ws, home, aim_ref, refs=()):
+def attest(ws, home, aim_ref="", refs=()):
+    """Sans argument, l’objectif cité ou le premier est étayé par tous les griefs confirmés."""
     campaign = load(ws, home)
-    aim = aim_of(campaign, aim_ref)
+    if not campaign["aims"]:
+        raise Problem("Aucun objectif déclaré · /assess objectif | cibles")
+    aim = aim_of(campaign, aim_ref or "a1")
     if not refs:
-        raise Problem("Un objectif n’est étayé que par des griefs confirmés. Cite-les.")
+        refs = [f"g{item['id']}" for item in campaign["issues"] if item["state"] == "confirmed"]
+        if not refs:
+            raise Problem("Un objectif n’est étayé que par des griefs confirmés. Lance retest.")
     for ref in refs:
         _, number, record = node(campaign, ref, "g")
         if record["state"] == "retracted":
@@ -497,6 +548,12 @@ def report(ws, home, output=""):
 
 def refs(text):
     return [item.strip() for item in str(text).replace(";", ",").split(",") if item.strip()]
+
+
+def targets(text):
+    """Découpe un périmètre écrit à la main : virgules, points médians, points-virgules."""
+    cleaned = str(text).replace("·", ",").replace(";", ",").replace("|", ",")
+    return [unquote(item.strip()) for item in cleaned.split(",") if item.strip()]
 
 
 def invoke(ws, home, name, args):

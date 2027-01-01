@@ -1,6 +1,6 @@
 # Commandes ASCLII
 
-Le terminal propose **117 commandes** et **11 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
+Le terminal propose **117 commandes** et **12 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
 
 Les crochets signalent les arguments facultatifs. Les commandes personnelles s’ajoutent à cette liste.
 
@@ -56,7 +56,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/parallel agent1,agent2 tâche` | Lancer jusqu’à cinq analyses indépendantes en parallèle | — |
 | `/plan [objectif]` | Planifier en lecture seule | — |
 | `/quick question` | Poser une question isolée sans outils, historique ni consignes de projet | — |
-| `/redteam [objectif]` | Conduire la campagne d’évaluation adverse locale | — |
+| `/redteaming [objectif]` | Conduire la campagne d’évaluation adverse locale | `/redteam` |
 | `/review [uncommitted \| staged \| branch base \| commit \| PR] [consignes]` | Relire un diff Git, une branche, un commit ou une PR | — |
 | `/side [question]` | Poser une question dans une branche de lecture isolée | — |
 | `/spawn profil tâche` | Lancer un agent de lecture dans une nouvelle discussion | — |
@@ -69,7 +69,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 
 | Commande | Fonction | Alias |
 | --- | --- | --- |
-| `/assess [open objectif \| allow cible \| note cible résultat constat \| issue cible type niveau constats énoncé \| retest grief \| attest objectif griefs \| seal \| status \| export rapport.json]` | Campagne d’évaluation adverse locale et griefs vérifiés | — |
+| `/assess [objectif \| cibles \| note cible résultat constat \| issue cible constats énoncé \| retest grief \| attest [objectif] \| export rapport.json]` | Campagne d’évaluation adverse locale et griefs vérifiés | — |
 | `/bg commande` | Lancer une commande shell en arrière-plan | — |
 | `/cd chemin` | Ouvrir un autre dossier ou y déplacer la discussion | `/move` |
 | `/context [demande à simuler]` | Estimer localement le prochain contexte et voir sa répartition | — |

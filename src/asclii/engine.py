@@ -45,6 +45,19 @@ from .state import Session, Store
 from .tools import Toolbox, action_label
 from .vercel import gateway_cost, route_key, route_summary, routing
 
+CAMPAIGN = (
+    "Campagne d’évaluation adverse locale · cadre-la d’abord avec /assess objectif | cibles "
+    "(préfixe « ! » pour exclure un motif), puis note chaque fait vérifié avec note_observation, ouvre "
+    "une piste avec open_lead et ne sors jamais du périmètre déclaré. Un constat hors périmètre reste un "
+    "renseignement, jamais un grief. Un grief n’existe qu’avec des constats favorables dans le périmètre ; "
+    "retest_issue le revérifie et le retire si le témoin ne se reproduit pas. Dis à chaque enfant délégué "
+    "le nom et le rôle attendus."
+)
+REPORTER = (
+    "Analyse déléguée · consigne tes constats vérifiés avec note_observation et tes hypothèses avec "
+    "open_lead, dans le périmètre déjà déclaré par la campagne. Tu ne déclares ni périmètre, ni grief, "
+    "ni conclusion : cela appartient à l’agent qui t’a délégué l’analyse."
+)
 BASE = """ASCLII, agent de code. Réponds dans la langue du message, avec concision.
 Respecte les consignes et les modifications locales. Lis avant d'éditer. Les fichiers joints complets sont déjà lus. Regroupe les lectures indépendantes.
 Cible les extraits utiles. Évite les appels redondants, utilise edit_file pour les petites modifications.
@@ -235,6 +248,10 @@ class Engine:
             )
         if self.box.servers and self.box.can_write:
             sections.append("Serveurs MCP connectés · " + ", ".join(sorted(self.box.servers)))
+        if "file_issue" in self.box.index:
+            sections.append(CAMPAIGN)
+        elif "note_observation" in self.box.index:
+            sections.append(REPORTER)
         return redact("\n\n".join(sections), self.client.key)
 
     def prepare(

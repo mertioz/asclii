@@ -162,9 +162,45 @@ def test_campaign_tools(app, env):
     assert state(app)["settled"] is False
 
 
+def test_shortcuts_frame_and_conclude_the_campaign(app, env):
+    # Un seul geste : l’objectif et son périmètre, sans verbe.
+    app.execute("/assess Prouver l’accès au service local | service.local · !autre.local")
+    data = state(app)
+    assert data["aims"][0]["text"] == "Prouver l’accès au service local"
+    scope = data["scope"]
+    assert scope["allow"] == ["service.local"] and scope["deny"] == ["autre.local"]
+
+    # Sans argument, la commande rend l’état de la campagne.
+    assert json.loads(app.execute("/assess"))["aims"]
+
+    # Une piste cite ses constats sans option ; un grief aussi.
+    (env.root / "journal.txt").write_text("trace")
+    app.execute("/assess note service.local ok Jeton reflété --witness journal.txt")
+    app.execute("/assess issue service.local exposition prouve Reflet de jeton o1")
+    app.execute("/assess lead Vérifier le cache o1,g1")
+    data = state(app)
+    assert data["leads"][0]["parents"] == ["o1", "g1"]
+
+    # Sans référence, l’objectif est étayé par tous les griefs confirmés.
+    app.execute("/assess retest g1")
+    app.execute("/assess attest")
+    data = state(app)
+    assert data["aims"][0]["proved_by"] == [1] and data["settled"] is True
+
+
+def test_redteam_command_frames_the_campaign_before_delegating(app, env, monkeypatch):
+    monkeypatch.setattr(app.ui, "confirm", lambda *_: True)
+    env.replies.extend([reply(), reply()])
+    app.execute("/redteaming Prouver l’accès au service local | service.local · !autre.local")
+    assert app.s.agent == "redteaming"
+    data = state(app)
+    assert data["aims"][0]["text"] == "Prouver l’accès au service local"
+    assert "service.local" in json.dumps(data["scope"]) and "autre.local" in json.dumps(data["scope"])
+
+
 def test_redteam_profile_leads_the_campaign_and_delegates(app):
     app.execute("/redteam")
-    assert app.s.agent == "redteam"
+    assert app.s.agent == "redteaming"
     assert "delegate" in names(app)
     assert {"set_aim", "file_issue", "retest_issue", "attest_aim"} <= names(app)
     assert "delegate" not in names(app, "explore")
