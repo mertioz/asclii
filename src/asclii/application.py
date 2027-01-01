@@ -375,6 +375,8 @@ class App:
             plugin = self.s.pending.get("plugin")
         box = self.toolbox(agent, plugin=plugin)
         engine = Engine(self.store, self.client, self.ui, box, self.ext)
+        if not detach:
+            engine.screen = self.ui.screen
         quick = quick or bool(getattr(self, "quick", False))
         if active and (detach or self.worker_enabled):
             if self.servers or self.jobs.active():

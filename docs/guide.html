@@ -60,7 +60,7 @@ section#commandes h2{margin-bottom:10px}#commandes>p{color:var(--fog);font-size:
 <div class="wrap">
 <aside><a class="brand" href="#haut"><i>❯</i> ASCLII</a>
 <nav><a href="#commandes">/ Commandes</a><a href="#guide-1">Contrôler ASCLII depuis Android</a><a href="#guide-2">Linux et DeepSeek via Vercel</a><a href="#guide-3">Installation sous Windows</a><a href="#guide-4">Premier essai</a><a href="#guide-5">Coût et contexte</a><a href="#guide-6">Couleurs et animations</a><a href="#guide-7">Priorité des clés API</a><a href="#guide-8">Effort du modèle</a><a href="#guide-9">Choisir un modèle</a><a href="#guide-10">Choisir un agent</a><a href="#guide-11">Travailler sans perdre les changements</a><a href="#guide-12">Autorisations et données</a><a href="#guide-13">Scripts PowerShell</a><a href="#guide-14">Ajouter un plugin avec le modèle actif</a><a href="#guide-15">Médias et données</a><a href="#guide-16">Différences avec Codex et Kilo</a><a href="#mesures">Mesures avant / après</a><a href="#addons">Extensions</a><a href="#dev">Installation et tests</a></nav>
-<small>v1.9.4 · Linux, Android et Windows</small></aside>
+<small>v1.10.0 · Linux, Android et Windows</small></aside>
 <main id="haut">
 <div id="toplinks"><a class="brand" href="#haut"><i>❯</i> ASCLII</a><a href="#commandes">Commandes</a><a href="#guide-1">Démarrer</a></div>
 <header><div class="over">ASCLII  /  GUIDE POWERSHELL</div>
@@ -153,6 +153,10 @@ section#commandes h2{margin-bottom:10px}#commandes>p{color:var(--fog);font-size:
 </tbody>
 </table>
 <p><code>$env:ASCLII_NO_UPDATE = '1'</code> coupe les contrôles automatiques pour ce PowerShell. Ils restent inactifs dans les scripts non interactifs, les sources et l’archive portable. Dans ces deux dernières éditions, <code>/update</code> donne le lien de téléchargement quand une nouvelle version existe. Le dépôt de travail et les fichiers locaux restent intacts.</p>
+<h3>Préciser une demande pendant le travail</h3>
+<p>Dans le terminal interactif sur PC, écris dans le champ <strong>Précise ta demande…</strong> et appuie sur <strong>Entrée</strong>. Par exemple, après « Ajoute un export », tu peux envoyer « Utilise le format CSV et conserve les accents ». Le modèle reçoit la précision dans le même tour et reprend automatiquement, sans <code>Ctrl+C</code> ni <code>/continue</code>. Plusieurs messages sont transmis dans l’ordre. Le champ accepte du texte, y compris les lignes commençant par <code>/</code> ou <code>!</code>, sans exécuter de commande locale.</p>
+<p>Les résultats déjà obtenus sont conservés. Une opération locale commencée peut finir. Les actions restantes sont réévaluées avec tes nouvelles consignes. Un brouillon non envoyé reste dans le champ quand le travail se termine ou après une demande de confirmation.</p>
+<p>Chaque reprise peut entraîner un nouvel appel facturé. Un flux interrompu peut ne pas indiquer sa consommation. Avec un seuil en tokens ou en dollars, ASCLII attend le décompte de la requête en cours. Les réponses sans flux, les traitements distants et certains outils peuvent donc retarder la prise en compte du message. Le mode <code>/continu</code> accepte les précisions tant que le travail est suivi dans le terminal. Les tâches détachées restent indépendantes.</p>
 <h3>Raccourcis</h3>
 <table>
 <thead>

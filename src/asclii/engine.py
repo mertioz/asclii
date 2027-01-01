@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 import uuid
 from dataclasses import asdict
 from pathlib import Path
@@ -117,7 +118,7 @@ def finish_turn(s: Session, answer: str, store: Store, *, interrupted=False):
     s.turns.append(turn)
     s.undone.clear()
     if s.name == "Nouvelle session":
-        s.name = " ".join(p["user"].split())[:60] or "Session " + s.short
+        s.name = " ".join(p.get("initial_user", p["user"]).split())[:60] or "Session " + s.short
     s.pending = {}
     store.save(s)
     discard(store.home, p.get("plugin"))
@@ -165,6 +166,10 @@ def input_for(text: str, attachments: list[dict], chat: bool):
     return {"role": "user", "content": content}
 
 
+class Redirect(Exception):
+    """Le terminal a envoyé une précision pendant la réception du flux."""
+
+
 class Engine:
     def __init__(self, store: Store, client: ResponsesClient, ui, box: Toolbox, extensions):
         self.store = store
@@ -175,6 +180,7 @@ class Engine:
         self.cfg = store.config
         self.ext = extensions
         self.runner = None
+        self.screen = None
 
     def instructions(self, s: Session, agent: str, *, question="") -> str:
         sections = [
@@ -504,7 +510,7 @@ class Engine:
             )
         return self.run(s, detach=detach)
 
-    def _submit(self, p):
+    def _submit(self, p, *, interrupt_stream=True):
         if p["chat"]:
             return self.client.chat(p["model"], p["items"], p["tools"], p["options"])
         body = response_body(
@@ -516,10 +522,34 @@ class Engine:
             previous=p.get("previous", ""),
             client=self.client,
         )
-        # Une hypothèse intermédiaire ne doit pas être publiée comme résultat final.
-        return self.client.response(body, (lambda _: None) if p.get("continu") else self.ui.delta)
+        next_check = 0.0
+
+        def delta(text):
+            nonlocal next_check
+            if interrupt_stream and p.get("inbox") and time.monotonic() >= next_check:
+                next_check = time.monotonic() + 0.1
+                if self.store.guidance_waiting(p):
+                    raise Redirect
+            if not p.get("continu"):
+                self.ui.delta(text)
+
+        return self.client.response(body, delta)
 
     def run(self, s: Session, *, detach=False):
+        if not self.screen or detach or not s.pending:
+            return self._run_attached(s, detach=detach)
+        if not s.pending.get("inbox"):
+            s.pending["inbox"] = uuid.uuid4().hex
+            self.store.save(s)
+        self.screen.inbox = s.pending["inbox"]
+        self.screen.poke()
+        try:
+            return self._run_attached(s, detach=detach)
+        finally:
+            self.screen.inbox = None
+            self.screen.poke()
+
+    def _run_attached(self, s: Session, *, detach=False):
         job = s.pending.get("continu")
         if job:
             cont.require(s.pending["model"])
@@ -528,7 +558,6 @@ class Engine:
             with cont.lease(self.store.home, job), self.store.connection():
                 if self.store.get(s.id).revision != s.revision:
                     raise Problem("Le tour a changé dans un autre terminal. Recharge-le avec /resume.")
-                self.box.before_action = lambda: cont.checkpoint(self.store.home, job)
                 try:
                     return self._run(s, detach=False)
                 except cont.Cancelled as exc:
@@ -540,10 +569,36 @@ class Engine:
                         job["notice"] = clip(redact(str(exc), self.client.key), 500)
                         self.store.save(s)
                     raise
-                finally:
-                    self.box.before_action = None
         with self.store.connection():
             return self._run(s, detach=detach)
+
+    def _incorporate(self, s):
+        p = s.pending
+        messages = self.store.guidance(p)
+        if not messages:
+            return
+        p.setdefault("initial_user", p["user"])
+        for text in messages:
+            p["items"].append({"role": "user", "content": text})
+            if p.get("plugin") and "--i" not in p["user"].split():
+                p["user"] += " --i " + text
+            else:
+                p["user"] += "\n\nPrécision en cours de travail · " + text
+        p.setdefault("guidance", []).extend(messages)
+        p["received"] = len(p["guidance"])
+        p.update(interim=[], last_rounds=[], round_signals=[])
+        if job := p.get("continu"):
+            job.update(phase="work", recent=[])
+            for key in ("wake", "draft", "pause"):
+                job.pop(key, None)
+        self.store.save(s)
+        self.ui.info("Précision intégrée · poursuite du travail")
+
+    def _redirect(self, s):
+        p = s.pending
+        p.pop("response", None)
+        p.update(stage="send", rid="", calls=[], interim=[])
+        self._incorporate(s)
 
     def _run(self, s: Session, *, detach=False):
         p = s.pending
@@ -566,10 +621,19 @@ class Engine:
             ):
                 raise Problem("Envoi suspendu. /cancel pour abandonner la copie locale.")
             p["stage"] = "send"
+
+        def before_action():
+            if job := p.get("continu"):
+                cont.checkpoint(self.store.home, job)
+            if self.store.guidance_waiting(p):
+                raise Problem("Action non exécutée · nouvelle précision de l’utilisateur.")
+
         first_step = p["count"]
+        self.box.before_action = before_action
         try:
             while s.pending:
                 if p["stage"] == "send":
+                    self._incorporate(s)
                     if p.get("continu"):
                         cont.checkpoint(self.store.home, p["continu"])
                         p["continu"].pop("notice", None)
@@ -599,7 +663,25 @@ class Engine:
                     label = "vérification" if p.get("continu", {}).get("phase") == "review" else "étape"
                     self.ui.busy(f"{p['model']}  ·  {label} {p['count'] + 1}", phase="think")
                     try:
-                        result = self._submit(p)
+                        # Avec un budget chiffré, attendre le décompte de la requête engagée.
+                        result = self._submit(p, interrupt_stream=not s.caps)
+                    except Redirect:
+                        # Le flux est fermé sans exécuter de sortie partielle. L’usage reste inconnu.
+                        p["count"] += 1
+                        s.account(None, model=p["model"], key_id=self.client.usage_id)
+                        # La précision peut désigner le texte qui était encore à l’écran.
+                        if (
+                            self.screen
+                            and not p.get("continu")
+                            and (activity := self.ui.activity)
+                            and activity.phase == "speak"
+                            and activity.text
+                        ):
+                            p["items"].append(
+                                {"role": "assistant", "content": self.ui.clean(activity.text)}
+                            )
+                        self._redirect(s)
+                        continue
                     except APIError as err:
                         if err.key_rejected and not p.get("previous") and len(route.clients) > 1:
                             # L’envoi a été refusé avant traitement. La liste des entrées
@@ -639,7 +721,11 @@ class Engine:
                                 self.ui.warn(
                                     "Tour conservé. Ajoute une clé avec /keys add ou attends le retour du quota, puis /continue."
                                 )
-                            elif not p["count"] and not p.get("continu"):
+                            elif (
+                                not p["count"]
+                                and not p.get("continu")
+                                and not self.store.guidance_waiting(p)
+                            ):
                                 s.pending = {}
                             self.store.save(s)
                         raise
@@ -664,6 +750,9 @@ class Engine:
                             p["rid"],
                             self.ui.set_busy,
                             discounted=p["options"].get("window", "soonest") != "soonest",
+                            redirect=(lambda: self.store.guidance_waiting(p))
+                            if p.get("inbox") and not s.caps
+                            else None,
                         )
                     finally:
                         self.ui.stop_busy()
@@ -691,6 +780,7 @@ class Engine:
                 raise Problem("Requête interrompue.") from None
             raise Problem("Tour suspendu. /continue pour reprendre ou /cancel pour arrêter.") from None
         finally:
+            self.box.before_action = None
             self.ui.stop_busy()
         return ""
 
@@ -736,6 +826,9 @@ class Engine:
         if job:
             cont.checkpoint(self.store.home, job, deadline=False)
         answer = redact(safe_text(output_text(result)), self.client.key)
+        if status in ("completed", "cancelled", "incomplete") and self.store.guidance_waiting(p):
+            self._redirect(s)
+            return None
         if status != "completed":
             reason = (result.get("incomplete_details") or {}).get("reason") or status or "inconnu"
             if job and reason in ("length", "max_output_tokens", "max_tokens"):
@@ -795,6 +888,9 @@ class Engine:
                     return None
                 if p["continu"]["phase"] == "blocked":
                     self.ui.warn("Continu · obstacle signalé par le modèle.")
+            if not self.store.close_guidance(p):
+                self._redirect(s)
+                return None
             if p.get("plugin") and not p["plugin"].get("installed"):
                 answer += "\n\nASCLII · Aucun plugin installé pendant ce tour."
             finish_turn(s, answer, self.store)
@@ -845,6 +941,11 @@ class Engine:
                     raise Problem("Identifiant d’outil réutilisé avec des arguments différents.")
                 result = saved["result"]
                 record_round(p, call, result)
+            elif p.get("inflight") == call_id:
+                result = self._reconcile(p, call)
+            elif self.store.guidance_waiting(p):
+                # Clore chaque appel proposé par un résultat, y compris en Chat Completions.
+                result = "Non exécuté · l’utilisateur a précisé sa demande. Réévalue cette action."
             elif (
                 p.get("continu")
                 and name in ("clock", "wait")
@@ -855,8 +956,6 @@ class Engine:
                 except (ValueError, TypeError):
                     result = "Arguments d’horloge invalides."
                 p["steps"].append("Horloge locale · " + name)
-            elif p.get("inflight") == call_id:
-                result = self._reconcile(p, call)
             else:
                 try:
                     raw = self._invoke(s, call)
@@ -885,7 +984,7 @@ class Engine:
             self.store.save(s)
         p.update({"stage": "send", "calls": []})
         fold_plain_batches(p)
-        looped = stuck(p)
+        looped = stuck(p) and not self.store.guidance_waiting(p)
         if looped:
             p["loop_pauses"] = p.get("loop_pauses", 0) + 1
         self.store.save(s)

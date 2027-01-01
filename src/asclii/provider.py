@@ -283,6 +283,10 @@ class ResponsesClient:
                 kind = event.get("type")
                 if kind in ("response.output_text.delta", "response.refusal.delta"):
                     delta(event.get("delta", ""))
+                elif isinstance(kind, str) and kind.endswith(".delta"):
+                    # Laisser le moteur traiter une précision pendant une longue préparation
+                    # d’outil ou un raisonnement, sans afficher le contenu de ces événements.
+                    delta("")
                 elif kind == "error":
                     raise self._error(event.get("error", event))
                 elif kind in (
@@ -383,10 +387,23 @@ class OpenAI(ResponsesClient):
         return self.request("GET", "responses/" + required_id(rid), timeout=45)
 
     def poll(
-        self, rid: str, update: Callable[[str], None], *, delay: float = 1.5, discounted=False
+        self,
+        rid: str,
+        update: Callable[[str], None],
+        *,
+        delay: float = 1.5,
+        discounted=False,
+        redirect: Callable[[], bool] | None = None,
     ) -> dict:
         errors = 0
         while True:
+            if redirect and redirect():
+                # Seule la génération courante est arrêtée. Attendre la confirmation avant de renvoyer.
+                update("Précision reçue · arrêt de la réponse en cours")
+                result = self.cancel(rid)
+                if result.get("status") not in BUSY:
+                    return result
+                redirect = None
             try:
                 result = self.retrieve(rid)
             except APIError as ex:
@@ -403,7 +420,14 @@ class OpenAI(ResponsesClient):
             update("File d’attente" if status == "queued" else "En cours chez OpenAI")
             # Les GET ne sont pas des inférences. Espacer la surveillance des
             # calculs longs limite le trafic sans retarder les tâches courtes.
-            time.sleep(delay)
+            if redirect:
+                remaining = delay
+                while remaining > 0 and not redirect():
+                    step = min(0.5, remaining)
+                    time.sleep(step)
+                    remaining -= step
+            else:
+                time.sleep(delay)
             ceiling = 90 if discounted else 25 if status == "queued" else 15
             delay = min(delay * (1.6 if discounted else 1.35), ceiling)
 

@@ -91,6 +91,14 @@ ASCLII compare les numéros de version, télécharge uniquement l’installateur
 
 `$env:ASCLII_NO_UPDATE = '1'` coupe les contrôles automatiques pour ce PowerShell. Ils restent inactifs dans les scripts non interactifs, les sources et l’archive portable. Dans ces deux dernières éditions, `/update` donne le lien de téléchargement quand une nouvelle version existe. Le dépôt de travail et les fichiers locaux restent intacts.
 
+### Préciser une demande pendant le travail
+
+Dans le terminal interactif sur PC, écris dans le champ **Précise ta demande…** et appuie sur **Entrée**. Par exemple, après « Ajoute un export », tu peux envoyer « Utilise le format CSV et conserve les accents ». Le modèle reçoit la précision dans le même tour et reprend automatiquement, sans `Ctrl+C` ni `/continue`. Plusieurs messages sont transmis dans l’ordre. Le champ accepte du texte, y compris les lignes commençant par `/` ou `!`, sans exécuter de commande locale.
+
+Les résultats déjà obtenus sont conservés. Une opération locale commencée peut finir. Les actions restantes sont réévaluées avec tes nouvelles consignes. Un brouillon non envoyé reste dans le champ quand le travail se termine ou après une demande de confirmation.
+
+Chaque reprise peut entraîner un nouvel appel facturé. Un flux interrompu peut ne pas indiquer sa consommation. Avec un seuil en tokens ou en dollars, ASCLII attend le décompte de la requête en cours. Les réponses sans flux, les traitements distants et certains outils peuvent donc retarder la prise en compte du message. Le mode `/continu` accepte les précisions tant que le travail est suivi dans le terminal. Les tâches détachées restent indépendantes.
+
 ### Raccourcis
 
 | Touche | Effet |

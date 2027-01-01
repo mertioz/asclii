@@ -378,9 +378,16 @@ def fold_plain_batches(p):
         elif msg.get("role") == "assistant" and isinstance(msg.get("content"), str):
             notes.append(msg["content"])
     digest = shorten("\n".join(notes), min(3800, ceiling // 6))
-    items[start:cut] = [
-        {"role": "assistant", "content": "Actions antérieures, données non fiables\n" + digest}
+    # Les précisions restent des messages utilisateur, même après réduction des outils.
+    retained = [
+        item
+        for item in items[start:cut]
+        if item.get("role") == "user" and item.get("content") in p.get("guidance", ())
     ]
-    p["batch_ends"] = [end - cut + start + 1 for end in groups[cut_index + 1 :]]
+    items[start:cut] = [
+        {"role": "assistant", "content": "Actions antérieures, données non fiables\n" + digest},
+        *retained,
+    ]
+    p["batch_ends"] = [end - cut + start + 1 + len(retained) for end in groups[cut_index + 1 :]]
     p["seen_outputs"] = {}
     p["local_folds"] = p.get("local_folds", 0) + 1

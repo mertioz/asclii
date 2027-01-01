@@ -10,6 +10,7 @@ from __future__ import annotations
 import _thread
 import asyncio
 import os
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
@@ -38,7 +39,7 @@ from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 
 from . import views as view
-from .common import Problem
+from .common import Problem, redact
 from .editor import CommandHistory, Suggestions, depth, plugin_hint
 from .idle import ActivityInput, Idle
 from .picker import Picker
@@ -136,7 +137,7 @@ class Pane(UIControl):
                 board.copy_selection()
             elif mouse_event.button == MouseButton.LEFT:
                 board.buffer.exit_selection()
-                board.copy_status = ("", 0.0)
+                board.feedback = ("", 0.0)
                 board.selection = Selection(self.rows, point, point)
             else:
                 return NotImplemented
@@ -188,7 +189,7 @@ class Screen:
         self.req = None
         self.entries = []
         self.selection = None
-        self.copy_status = ("", 0.0)
+        self.feedback = ("", 0.0)
         self.extended_keys = False
         self.scroll = 0
         self.skip_menu = False
@@ -205,6 +206,8 @@ class Screen:
         self.answer_until = 0.0
         self.demo_start = 0.0
         self._cancel_sent = False
+        self.inbox = None
+        self.work_draft = None
         self._action = False
         self._history = CommandHistory()
         self._picker_time = 0.0
@@ -214,6 +217,10 @@ class Screen:
     @property
     def mode(self):
         return self.req.mode if self.req else "work"
+
+    @property
+    def steering(self):
+        return self.mode == "work" and self.inbox is not None
 
     @property
     def picker(self):
@@ -310,7 +317,7 @@ class Screen:
             multiline=True,
             completer=ThreadedCompleter(self.suggest),
             complete_while_typing=Condition(self._complete_file),
-            read_only=Condition(lambda: self.mode in ("work", "demo")),
+            read_only=Condition(lambda: self.mode in ("work", "demo") and not self.steering),
             on_text_changed=self._changed,
         )
         self.control = Composer(
@@ -356,7 +363,7 @@ class Screen:
             self.control,
             height=field_height,
             wrap_lines=True,
-            always_hide_cursor=Condition(lambda: self.mode in ("work", "demo")),
+            always_hide_cursor=Condition(lambda: self.mode in ("work", "demo") and not self.steering),
             style=input_style,
             get_line_prefix=lambda line, wrap: "    " if line or wrap else "",
         )
@@ -450,6 +457,8 @@ class Screen:
 
     def _prefix(self):
         p = self.palette
+        if self.steering:
+            return [(p.accent2 + " bold", "  ❯ ")]
         if self.mode == "work":
             if working := self.ui.activity:
                 phase = working.phase
@@ -471,6 +480,8 @@ class Screen:
         return [(p.accent2 + " bold", "  ❯ ")]
 
     def _hint(self):
+        if self.steering and not self.buffer.text:
+            return [(self.palette.faint, "Précise ta demande…")]
         if (
             self.mode == "read"
             and self.req
@@ -510,11 +521,11 @@ class Screen:
         try:
             clipboard(text)
         except Problem as exc:
-            self.copy_status = (str(exc), time.monotonic() + 4)
+            self.feedback = (str(exc), time.monotonic() + 4)
             return
         self.selection = None
         self.buffer.exit_selection()
-        self.copy_status = ("Sélection copiée", time.monotonic() + 2)
+        self.feedback = ("Sélection copiée", time.monotonic() + 2)
 
     def _bindings(self):
         keys = KeyBindings()
@@ -546,7 +557,7 @@ class Screen:
         def interrupt(e):
             if self.has_selection():
                 if self.extended_keys:
-                    self.copy_status = (
+                    self.feedback = (
                         "Ctrl+Shift+C pour copier · Échap pour désélectionner",
                         time.monotonic() + 2,
                     )
@@ -578,7 +589,7 @@ class Screen:
         @keys.add("escape", *"[13;3u")
         @keys.add("escape", "enter")
         def multiline(e):
-            if self.mode in ("read", "ask") and not self.req_secret:
+            if (self.mode in ("read", "ask") or self.steering) and not self.req_secret:
                 self.buffer.insert_text("\n")
 
         @keys.add(
@@ -595,7 +606,7 @@ class Screen:
             if self.has_selection():
                 self.selection = None
                 self.buffer.exit_selection()
-                self.copy_status = ("", 0.0)
+                self.feedback = ("", 0.0)
             elif self.picker or self.mode == "demo":
                 self.finish(None)
             elif self.mode in ("ask", "confirm"):
@@ -627,7 +638,12 @@ class Screen:
                     else (len(options) - 1 if up else 0)
                 )
                 return
-            if self.mode == "read":
+            if self.steering:
+                if up:
+                    self.buffer.cursor_up()
+                else:
+                    self.buffer.cursor_down()
+            elif self.mode == "read":
                 if up:
                     self.buffer.auto_up()
                 else:
@@ -708,7 +724,40 @@ class Screen:
         if not self.buffer.text.endswith(" "):
             self.buffer.insert_text(" ")
 
+    def _send_guidance(self):
+        token = self.inbox
+        text = self.buffer.text.strip()
+        if not token or not text:
+            return
+        if (
+            len(text) > 800000
+            or redact(text, self.ui.secret) != text
+            or any(
+                key.key and key.key in text
+                for client in tuple(self.host.clients.values())
+                for key in client.chain
+            )
+        ):
+            self.feedback = (
+                "Message trop long ou contenant une clé. Corrige-le avant l’envoi.",
+                time.monotonic() + 5,
+            )
+            return
+        try:
+            sent = self.host.store.submit_guidance(token, text)
+        except (Problem, OSError, sqlite3.Error):
+            sent = False
+        if not sent:
+            self.feedback = ("Message non envoyé · brouillon conservé", time.monotonic() + 4)
+            return
+        self.buffer.reset()
+        self.add("user", self.ui.clean(text))
+        self.feedback = ("Précision reçue · reprise automatique", time.monotonic() + 2)
+
     def _accept(self):
+        if self.steering:
+            self._send_guidance()
+            return
         if not self.req:
             return
         if self.mode == "demo":
@@ -736,6 +785,8 @@ class Screen:
             req.error = Problem("Une autre saisie est active.")
             req.event.set()
             return
+        if self.buffer.text:
+            self.work_draft = self.buffer.document
         selection = self.selection if req.mode == "read" else None
         self.selection = None
         self.req = req
@@ -752,7 +803,11 @@ class Screen:
         if req.mode == "demo":
             self.demo_start = self._picker_time
         self.buffer.history = self._history if req.mode == "read" else InMemoryHistory()
-        self.buffer.reset(Document(req.initial))
+        if req.mode == "read" and self.work_draft:
+            self.buffer.reset(self.work_draft)
+            self.work_draft = None
+        else:
+            self.buffer.reset(Document(req.initial))
         self.selection = selection
         self.app.editing_mode = (
             EditingMode.VI if req.mode == "read" and self.host.cfg.vim else EditingMode.EMACS
@@ -768,6 +823,9 @@ class Screen:
         req.error = error
         self.buffer.reset()
         self.req = None
+        if self.work_draft and self.steering:
+            self.buffer.reset(self.work_draft)
+            self.work_draft = None
         self.selection = None
         self._action = True
         self._cancel_sent = False
@@ -1067,8 +1125,8 @@ class Screen:
         sheet = view.Sheet(width, height)
         if self.idle.active:
             return sheet.lines
-        if self.mode in ("read", "work") and self.copy_status[1] > time.monotonic():
-            line = [(p.accent2, self.copy_status[0])]
+        if self.mode in ("read", "work") and self.feedback[1] > time.monotonic():
+            line = [(p.accent2, self.feedback[0])]
         elif self.has_selection():
             line = [(p.accent2, "Ctrl+Shift+C  copier"), (p.muted, "    Échap  désélectionner")]
         elif self.mode == "theme":
@@ -1095,6 +1153,11 @@ class Screen:
             line = [(p.muted, "Boucle de démonstration    ·    Aucun appel API")]
         elif self.host.cfg.statusline == "off":
             return sheet.lines
+        elif self.steering:
+            line = [
+                (p.accent, "Entrée  envoyer"),
+                (p.muted, "    Ctrl+C  interrompre    ·    " + self.host.s.model),
+            ]
         elif self.mode == "work" and self.ui.activity:
             line = [(p.muted, self.host.s.model), (p.faint, "    ·    "), (p.accent, self.host.s.agent)]
         else:

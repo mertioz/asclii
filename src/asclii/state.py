@@ -527,6 +527,9 @@ class Store:
                 id TEXT PRIMARY KEY, rev INTEGER NOT NULL, cwd TEXT NOT NULL,
                 updated INTEGER NOT NULL, archived INTEGER NOT NULL, data BLOB NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS by_cwd ON chat(cwd, archived, updated DESC)")
+            db.execute("""CREATE TABLE IF NOT EXISTS guidance(
+                token TEXT PRIMARY KEY, session TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0,
+                data BLOB)""")
 
     @contextmanager
     def connection(self):
@@ -586,9 +589,63 @@ class Store:
         return b"W" + _dpapi(raw) if os.name == "nt" else b"Z" + raw
 
     @staticmethod
-    def unpack(data: bytes) -> Session:
+    def _decode(data: bytes) -> dict:
         raw = _dpapi(data[1:], True) if data.startswith(b"W") else data[1:]
-        return Session(**json.loads(zlib.decompress(raw)))
+        return json.loads(zlib.decompress(raw))
+
+    @staticmethod
+    def unpack(data: bytes) -> Session:
+        return Session(**Store._decode(data))
+
+    def submit_guidance(self, token: str, text: str) -> bool:
+        """Le terminal écrit sans modifier la révision du moteur ou de son processus continu."""
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT data FROM guidance WHERE token=?", (token,)).fetchone()
+            if not row:
+                return False
+            messages = self._decode(row[0])["messages"] if row[0] else []
+            messages.append(text)
+            db.execute(
+                "UPDATE guidance SET count=count+1, data=? WHERE token=?",
+                (self.pack({"messages": messages}), token),
+            )
+            return True
+
+    def guidance_waiting(self, pending):
+        if not pending.get("inbox"):
+            return False
+        with self.db() as db:
+            return (
+                db.execute(
+                    "SELECT 1 FROM guidance WHERE token=? AND count>?",
+                    (pending["inbox"], pending.get("received", 0)),
+                ).fetchone()
+                is not None
+            )
+
+    def guidance(self, pending):
+        if not pending.get("inbox"):
+            return []
+        seen = pending.get("received", 0)
+        with self.db() as db:
+            row = db.execute(
+                "SELECT data FROM guidance WHERE token=? AND count>?", (pending["inbox"], seen)
+            ).fetchone()
+        return self._decode(row[0])["messages"][seen:] if row else []
+
+    def close_guidance(self, pending):
+        """Une entrée au dernier instant doit soit prolonger le tour, soit rester dans le champ."""
+        if not pending.get("inbox"):
+            return True
+        with self.db() as db:
+            # La ligne peut déjà être fermée si le PC s’est arrêté juste avant la sauvegarde finale.
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT count FROM guidance WHERE token=?", (pending["inbox"],)).fetchone()
+            if row and row[0] > pending.get("received", 0):
+                return False
+            db.execute("DELETE FROM guidance WHERE token=?", (pending["inbox"],))
+            return True
 
     def save(self, s: Session):
         if s.pending.get("continu"):
@@ -613,6 +670,10 @@ class Store:
                 )
                 if not result.rowcount:
                     raise Problem("Session modifiée dans un autre terminal. Reprends-la avec /resume.")
+            if token := s.pending.get("inbox"):
+                db.execute("INSERT OR IGNORE INTO guidance(token,session) VALUES(?,?)", (token, s.id))
+            elif not s.pending:
+                db.execute("DELETE FROM guidance WHERE session=?", (s.id,))
         s.revision = new
 
     def recent(
@@ -659,6 +720,7 @@ class Store:
                 and db.execute("DELETE FROM chat WHERE id=? AND rev=?", (s.id, s.revision)).rowcount == 0
             ):
                 raise Problem("La session a changé. Recharge-la avant suppression.")
+            db.execute("DELETE FROM guidance WHERE session=?", (s.id,))
 
     def memory_path(self, cwd: Path) -> Path:
         from .common import fingerprint
