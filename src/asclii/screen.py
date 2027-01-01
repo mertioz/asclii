@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import _thread
 import asyncio
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -21,7 +22,8 @@ from prompt_toolkit.enums import EditingMode
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.history import InMemoryHistory
 from prompt_toolkit.input import create_input
-from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.key_binding import KeyBindings, KeyPress
+from prompt_toolkit.keys import Keys
 from prompt_toolkit.layout import Layout, Window
 from prompt_toolkit.layout.containers import ConditionalContainer, HSplit, VSplit
 from prompt_toolkit.layout.controls import BufferControl, UIContent, UIControl
@@ -187,6 +189,7 @@ class Screen:
         self.entries = []
         self.selection = None
         self.copy_status = ("", 0.0)
+        self.extended_keys = False
         self.scroll = 0
         self.skip_menu = False
         self.highlight = -1
@@ -383,6 +386,7 @@ class Screen:
             full_screen=True,
             input=ActivityInput(create_input(), self),
             mouse_support=Condition(lambda: self.mode in ("read", "work")),
+            after_render=self._keyboard_mode if os.environ.get("KONSOLE_VERSION") else None,
             erase_when_done=False,
             include_default_pygments_style=False,
             style=Style.from_dict({"selected-text": "reverse"}),
@@ -392,6 +396,15 @@ class Screen:
         )
         self.app.ttimeoutlen = 0.09
         self.app.timeoutlen = 0.18
+
+    def _keyboard_mode(self, app):
+        # Konsole envoie sinon le même octet pour Ctrl+C et Ctrl+Shift+C.
+        # Garder la distinction même sans sélection pour ne pas effacer le brouillon.
+        enabled = not app.is_done and self.mode in ("read", "work")
+        if enabled != self.extended_keys:
+            app.output.write_raw("\x1b[>1u" if enabled else "\x1b[<u")
+            app.output.flush()
+            self.extended_keys = enabled
 
     @property
     def req_secret(self):
@@ -443,7 +456,7 @@ class Screen:
                 msg = {"think": "Réflexion", "speak": "Réponse en cours", "tool": "Traitement"}.get(
                     phase, "Travail en cours"
                 )
-                hint = "Ctrl+Alt+C pour copier" if self.has_selection() else "Ctrl+C pour interrompre"
+                hint = "Ctrl+Shift+C pour copier" if self.has_selection() else "Ctrl+C pour interrompre"
                 return [(p.marker, "  ● "), (p.muted, " " + msg), (p.faint, "    " + hint)]
             return [(p.faint, "  ·")]
         if self.mode == "demo":
@@ -506,21 +519,40 @@ class Screen:
     def _bindings(self):
         keys = KeyBindings()
 
-        # Alt préfixe Ctrl+C par Échap sur un terminal classique. Intercepter la
-        # séquence entière, y compris sans sélection, avant la commande d’arrêt.
-        @keys.add("escape", "c-c", eager=True)
-        @keys.add("escape", *"[99;7u", eager=True)
-        @keys.add("escape", *"[27;7;99~", eager=True)
+        # En mode CSI u, Konsole encode aussi les autres Ctrl+lettre et Alt+lettre.
+        # Réinjecter leur forme classique pour les raccourcis et l’édition de texte.
+        def translate(sequence, *presses):
+            @keys.add("escape", *sequence, eager=True)
+            def forward(event):
+                for press in reversed(presses):
+                    event.app.key_processor.feed(press, first=True)
+
+        if os.environ.get("KONSOLE_VERSION"):
+            for code in range(ord("a"), ord("z") + 1):
+                if code != ord("c"):
+                    translate(f"[{code};5u", KeyPress(Keys("c-" + chr(code)), chr(code - 96)))
+                translate(f"[{code};3u", KeyPress(Keys.Escape), KeyPress(chr(code)))
+
+        # CSI u et modifyOtherKeys peuvent encoder le C en minuscule ou en majuscule.
+        @keys.add("escape", *"[99;6u", eager=True)
+        @keys.add("escape", *"[67;6u", eager=True)
+        @keys.add("escape", *"[27;6;99~", eager=True)
+        @keys.add("escape", *"[27;6;67~", eager=True)
         def copy(e):
             self.copy_selection()
 
+        @keys.add("escape", *"[99;5u", eager=True)
         @keys.add("c-c", eager=True)
         def interrupt(e):
             if self.has_selection():
-                self.copy_status = (
-                    "Ctrl+Alt+C pour copier · Échap pour désélectionner",
-                    time.monotonic() + 2,
-                )
+                if self.extended_keys:
+                    self.copy_status = (
+                        "Ctrl+Shift+C pour copier · Échap pour désélectionner",
+                        time.monotonic() + 2,
+                    )
+                else:
+                    # Sur un terminal classique, les deux raccourcis peuvent être identiques.
+                    self.copy_selection()
             elif self.req:
                 if self.mode == "read":
                     self.buffer.reset()
@@ -543,6 +575,7 @@ class Screen:
             elif self.req:
                 self.finish(None)
 
+        @keys.add("escape", *"[13;3u")
         @keys.add("escape", "enter")
         def multiline(e):
             if self.mode in ("read", "ask") and not self.req_secret:
@@ -1037,7 +1070,7 @@ class Screen:
         if self.mode in ("read", "work") and self.copy_status[1] > time.monotonic():
             line = [(p.accent2, self.copy_status[0])]
         elif self.has_selection():
-            line = [(p.accent2, "Ctrl+Alt+C  copier"), (p.muted, "    Échap  désélectionner")]
+            line = [(p.accent2, "Ctrl+Shift+C  copier"), (p.muted, "    Échap  désélectionner")]
         elif self.mode == "theme":
             if self.picker.tab == 1:
                 action = "Entrée  seconde couleur"
