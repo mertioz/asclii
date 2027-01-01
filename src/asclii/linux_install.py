@@ -159,6 +159,23 @@ def install_version(root, number, *, source=None, cancelled=lambda: False):
             raise
 
 
+def install_source(root, number):
+    """Installer aussi depuis un clone plus récent, sans rétrograder une version déjà active."""
+    import fcntl
+
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / "update.lock").open("a+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        pointer = root / "current.txt"
+        if pointer.exists():
+            active = pointer.read_text("ascii").strip()
+            if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", active):
+                raise SystemExit("Version locale illisible.")
+            if tuple(map(int, active.split("."))) >= tuple(map(int, number.split("."))):
+                return
+        install_version(root, number, source=Path(__file__).resolve().parents[2])
+
+
 def install():
     from . import __version__
 
@@ -174,8 +191,7 @@ def install():
     for path, content in files.items():
         if path.is_symlink() or path.exists() and path.read_text() != content:
             raise SystemExit(f"Fichier existant non remplacé · {path}")
-    if not (root / "current.txt").exists():
-        install_version(root, __version__, source=Path(__file__).resolve().parents[2])
+    install_source(root, __version__)
     for path, content in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():

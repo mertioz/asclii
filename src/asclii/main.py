@@ -375,6 +375,9 @@ def run(opt):
             "auth": "connect",
             "connect": "connect",
             "continu": "continu",
+            "browser": "browser",
+            "harness": "harness",
+            "cyber": "cyber",
             "keys": "keys",
             "logout": "logout",
             "doctor": "doctor",
@@ -510,6 +513,8 @@ def main():
             return subprocess.run(["systemctl", "--user", *action, "asclii-mobile.service"]).returncode
         if sys.argv[1:] == ["--verify-install"]:
             # Test local de l'installateur, avant le changement de version active.
+            from playwright.sync_api import sync_playwright
+
             from .commands import load_commands
             from .garden import frame
             from .models import MODELS
@@ -522,9 +527,12 @@ def main():
                 and ASTRA in MODELS
                 and _cached_flower(12)
                 and frame(44, 14, 4, THEMES["carmin"])
-                and "update" in load_commands().commands
+                and {"update", "browser", "cyber", "harness"} <= load_commands().commands.keys()
             ):
                 raise Problem("Installation incomplète.")
+            with sync_playwright() as driver:
+                if driver.chromium.name != "chromium":
+                    raise Problem("Pilote Chromium indisponible.")
             print("asclii " + __version__)
             return 0
         args = sys.argv[1:]
@@ -532,6 +540,12 @@ def main():
         if "/plugins" in args and "--i" in args and args.index("/plugins") < args.index("--i"):
             start = args.index("--i")
             args = [*args[:start], "--", *args[start:]]
+        for i, word in enumerate(args):
+            if word in ("cyber", "/cyber") and any(k in args[i + 1 :] for k in ("--option", "--out")):
+                args = [*args[:i], " ".join(args[i:])]
+                if word == "cyber":
+                    args[-1] = "/" + args[-1]
+                break
         return run(parser().parse_intermixed_args(args))
     except KeyboardInterrupt:
         return 130

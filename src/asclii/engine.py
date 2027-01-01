@@ -18,6 +18,7 @@ from pathlib import Path
 import httpx
 
 from . import continuous as cont
+from . import harness
 from .common import Problem, clip, fingerprint, json_string, load_json, redact, safe_text, timestamp
 from .efficiency import (
     LIGHT,
@@ -60,6 +61,8 @@ MUTATIONS = {
     "mcp_call",
     "install_plugin",
     "run_plugin",
+    "browser",
+    "cyber",
     "delegate",
 }
 
@@ -93,6 +96,8 @@ def finish_turn(s: Session, answer: str, store: Store, *, interrupted=False):
         if interrupted and p["continu"]["phase"] != "cancelled":
             p["continu"]["phase"] = "interrupted"
         turn["continu"] = cont.summary(p["continu"])
+    if p.get("trace"):
+        turn["trace"] = p["trace"]
     if p.get("routes"):
         turn["routes"] = p["routes"]
     if p.get("attachments"):
@@ -213,6 +218,14 @@ class Engine:
             facts = load_json(self.store.memory_path(s.root), [])
             if facts:
                 sections.append("Préférences mémorisées pour ce projet\n" + clip("\n".join(facts), 5000))
+        if self.box.can_write:
+            sections.append(
+                "Pour les tâches complexes, suis les étapes avec update_plan et vérifie le résultat observable avant de conclure. Après un échec, adapte ton approche. Distingue les actions exécutées des contrôles réussis."
+            )
+        if self.box.browser is not None and self.box.browser.active and self.box.can_write:
+            sections.append(
+                "Navigateur connecté. Consulte browser tabs puis snapshot pour retrouver les pages et les références actuelles."
+            )
         if self.box.servers and self.box.can_write:
             sections.append("Serveurs MCP connectés · " + ", ".join(sorted(self.box.servers)))
         return redact("\n\n".join(sections), self.client.key)
@@ -936,6 +949,7 @@ class Engine:
             name = call["name"]
             signature = fingerprint((name + "\n" + call["arguments"]).encode())
             saved = p["executed"].get(call_id)
+            started = time.monotonic()
             if saved:
                 if saved["signature"] != signature:
                     raise Problem("Identifiant d’outil réutilisé avec des arguments différents.")
@@ -943,6 +957,8 @@ class Engine:
                 record_round(p, call, result)
             elif p.get("inflight") == call_id:
                 result = self._reconcile(p, call)
+            elif p.get("browser_error") and name == "browser":
+                result = "Non exécuté · observation précédente en échec. Relis tabs ou snapshot."
             elif self.store.guidance_waiting(p):
                 # Clore chaque appel proposé par un résultat, y compris en Chat Completions.
                 result = "Non exécuté · l’utilisateur a précisé sa demande. Réévalue cette action."
@@ -975,6 +991,10 @@ class Engine:
                     record_round(p, call, raw)
                     p["batch_chars"] = p.get("batch_chars", 0) + len(result)
                     p["chars_saved"] = p.get("chars_saved", 0) + max(0, len(raw) - len(result))
+            if not saved:
+                status = harness.record(p, call, result, time.monotonic() - started)
+                if name == "browser" and status == "échec":
+                    p["browser_error"] = True
             p["executed"][call_id] = {"signature": signature, "result": result}
             p["items"].append(tool_output(call, result, p["chat"]))
             p["index"] += 1
@@ -982,6 +1002,9 @@ class Engine:
             p.pop("inflight", None)
             p.pop("intent", None)
             self.store.save(s)
+        p.pop("browser_error", None)
+        if image := p.pop("capture", None):
+            p["items"].append(input_for("Capture de la page · " + image["name"], [image], p["chat"]))
         p.update({"stage": "send", "calls": []})
         fold_plain_batches(p)
         looped = stuck(p) and not self.store.guidance_waiting(p)
@@ -1042,9 +1065,18 @@ class Engine:
             if name in MUTATIONS:
                 p["inflight"] = call["call_id"]
                 self.store.save(s)
+            if name == "harness_status":
+                return json_string(harness.summary(p))
             if name == "read_saved_output":
                 return saved_page(p, args, (p.get("policy") or {}).get("tool", 10000))
             result = self.box.invoke(name, args, commit)
+            if name == "browser" and args["action"] == "screenshot" and result.startswith("Capture · "):
+                info = model_info(p["model"])
+                if info.get("vision") or (self.client.provider == "openai" and modern(p["model"])):
+                    from .context import attach
+
+                    path = result.splitlines()[0].removeprefix("Capture · ")
+                    p["capture"] = attach(self.ws, path, self.client.key)
             if name == "delegate":
                 p["delegations"][task_id] = result
             if name in ("run_shell", "start_process", "process_output", "run_plugin"):

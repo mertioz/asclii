@@ -19,6 +19,7 @@ from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.styles import Style
 
+from . import browser, cyber
 from .common import redact
 from .models import DEEPSEEK, MODELS, PROVIDERS, VERCEL, efforts, provider_for
 from .palette import available
@@ -172,6 +173,14 @@ class Suggestions(Completer):
                 ),
                 "connect": [*PROVIDERS, "session", "status"],
                 "provider": list(PROVIDERS),
+                "browser": [
+                    *browser.LOCAL,
+                    *browser.ACTIONS,
+                    "task",
+                    *("start " + name for name in browser.NAMES),
+                ],
+                "cyber": list(cyber.ACTIONS),
+                "harness": ["run", "export"],
                 "keys": ["list", "add", "add session", "test", "move", "remove", "export", *PROVIDERS],
                 "update": ["status", "check", "now", "on", "off"],
                 "logout": list(PROVIDERS),

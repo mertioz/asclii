@@ -22,6 +22,8 @@ Sur un clone du dépôt, l’installation télécharge les versions de `requirem
 
 L’archive portable s’exécute après extraction complète. Garde le dossier `_internal` à côté de `asclii.exe`. Aucun Python externe n’est nécessaire pour le CLI portable. Les outils de ton projet, par exemple Git, Python, npm ou GitHub CLI, doivent être installés si tu souhaites les appeler.
 
+Les installations depuis les sources incluent les outils `/cyber`, `/harness` et le pilote Playwright. La navigation utilise un exécutable Chromium présent sur la machine. `asclii --verify-install` lance le pilote sans ouvrir de navigateur. Les tests de navigation emploient une page HTTP locale et un profil temporaire. Sur Linux, le répertoire temporaire du navigateur doit prendre en charge les liens et sockets Unix.
+
 ## Développement
 
 ```powershell

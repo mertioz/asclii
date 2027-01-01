@@ -1,6 +1,6 @@
 # Commandes ASCLII
 
-Le terminal propose **112 commandes** et **11 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
+Le terminal propose **115 commandes** et **11 alias**. Tape / pour filtrer, puis Tab pour compléter. La commande /help nom affiche la syntaxe détaillée.
 
 Les crochets signalent les arguments facultatifs. Les commandes personnelles s’ajoutent à cette liste.
 
@@ -51,6 +51,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/docs [objectif]` | Activer la rédaction de documentation | — |
 | `/explore [question]` | Explorer les fichiers et les dépendances en lecture seule | — |
 | `/goal [objectif \| status \| pause \| resume \| done \| clear]` | Démarrer un objectif suivi et le conserver entre les tours | — |
+| `/harness [run scénario.json \| numéro \| export fichier.json]` | Voir les actions, contrôles et erreurs du tour | — |
 | `/orchestrator [objectif]` | Coordonner le travail et proposer des délégations | — |
 | `/parallel agent1,agent2 tâche` | Lancer jusqu’à cinq analyses indépendantes en parallèle | — |
 | `/plan [objectif]` | Planifier en lecture seule | — |
@@ -70,6 +71,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/bg commande` | Lancer une commande shell en arrière-plan | — |
 | `/cd chemin` | Ouvrir un autre dossier ou y déplacer la discussion | `/move` |
 | `/context [demande à simuler]` | Estimer localement le prochain contexte et voir sa répartition | — |
+| `/cyber [action [chemin] [--option nom ou fichier] [--out rapport.json]]` | Inventaires et rapports de sécurité locaux | — |
 | `/daemon [start \| stop \| status]` | Contrôler les processus d’arrière-plan de cette instance | — |
 | `/diff [turn \| head \| staged \| branch base]` | Afficher les changements Git ou les éditions du dernier tour | — |
 | `/drop [chemin \| all]` | Retirer une ou toutes les pièces jointes | — |
@@ -143,6 +145,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 
 | Commande | Fonction | Alias |
 | --- | --- | --- |
+| `/browser [list \| start nom \| attach port \| open URL \| window URL \| tabs \| use id \| snapshot \| action \| stop]` | Piloter des fenêtres et onglets Chromium | — |
 | `/hooks [add before\|after commande \| enable \| disable \| remove événement]` | Configurer les commandes shell avant ou après un tour | — |
 | `/mcp [add nom cible \| connect nom \| login nom VARIABLE \| tools \| call nom outil {…} \| disconnect nom \| remove nom]` | Gérer des serveurs MCP stdio ou HTTPS | — |
 | `/memory [add texte \| remove n \| on \| off \| clear]` | Gérer les notes locales de ce projet | — |

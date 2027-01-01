@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from . import continuous as cont
+from .browser import Browser
 from .commands import load_commands
 from .common import Problem, redact, timestamp
 from .context import expand_mentions
@@ -57,6 +58,7 @@ class App:
         self.permission_override = permission is not None
         self.permission = permission or self.cfg.permission
         self.servers = {}
+        self.browser = Browser()
         self.jobs = Jobs()
         self.updates = Updates(store.home, self.cfg)
         self.attachments = []
@@ -136,11 +138,13 @@ class App:
         client = self.client_for(provider_for(session.model))
         if getattr(self, "ws", None) and (self.ws.root != ws.root or self.client is not client):
             self.disconnect_servers()
+            self.browser.disconnect()
         if getattr(self, "client", None) is not client:
             self.models_seen = []
         self.client = client
         self.ui.secret = client.key
         self.s = session
+        self.last_run = None
         self.ws = ws
         self.ext = ext
         self.branch = ws.branch()
@@ -162,6 +166,7 @@ class App:
         self.ui.close_screen()
         self.ui.restore_title()
         self.jobs.stop()
+        self.browser.close()
         self.disconnect_servers()
         for client in self.clients.values():
             client.close()
@@ -295,6 +300,7 @@ class App:
             delegate=callback,
             secret=self.client.key,
             extensions=self.ext,
+            browser=self.browser,
             plugin=plugin,
         )
 
@@ -375,13 +381,16 @@ class App:
             plugin = self.s.pending.get("plugin")
         box = self.toolbox(agent, plugin=plugin)
         engine = Engine(self.store, self.client, self.ui, box, self.ext)
+        self.last_run = None
         if not detach:
             engine.screen = self.ui.screen
         quick = quick or bool(getattr(self, "quick", False))
         if active and (detach or self.worker_enabled):
-            if self.servers or self.jobs.active():
+            if self.servers or self.jobs.active() or self.browser.active:
                 if detach:
-                    raise Problem("Un serveur MCP ou un processus local est attaché à ce terminal.")
+                    raise Problem(
+                        "Un navigateur, un serveur MCP ou un processus local est attaché à ce terminal."
+                    )
                 self.ui.warn("Continu dans cette fenêtre · garde-la ouverte pour les outils connectés.")
             elif self.client.transport is None:
                 from .continuous_worker import launch

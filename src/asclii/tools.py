@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 
+from . import browser as browsing
+from . import cyber, harness
 from .common import Problem, clip, fingerprint, json_string, redact, safe_text
 from .extensions import Program
 from .permissions import automatic
@@ -31,7 +33,31 @@ def spec(name: str, description: str, /, **args) -> dict:
     }
 
 
+BROWSER = spec(
+    "browser",
+    "Control Chromium. open/window auto-start. Use tabs for tab IDs, snapshot for current references. Each action returns an observation. expect checks visible text. screenshot saves PNG and shares it with compatible models.",
+    action="string " + ", ".join(browsing.ACTIONS),
+    tab="string Tab ID or empty for current",
+    target="string URL for open/window/goto, browser name for start, ref from snapshot or css=selector or text=exact for elements, empty for page",
+    value="string Text, key, option, scroll pixels, project file (upload/download/screenshot), expected text (expect), destination ref (drag), Y for point (X in target), or empty",
+)
+CYBER = spec(
+    "cyber",
+    "Project inventory and local reports in JSON.",
+    action="string " + ", ".join(cyber.ACTIONS),
+    target="string Project file or directory, . for root",
+    option="string Name for baseline/diff, indicator list file for indicators, otherwise empty",
+    output="string Optional new project JSON file or empty",
+)
 READ = [
+    spec("harness_status", "Actions, checks and failures in this turn."),
+    spec(
+        "verify_file",
+        "Check a project file against a specific expected result.",
+        path="string Relative file path",
+        check="string exists, missing, contains, absent, equals, json or sha256",
+        expected="string Expected value, empty for exists/missing/json",
+    ),
     spec(
         "list_files",
         "List project files recursively. Paths are relative to the project root.",
@@ -146,6 +172,7 @@ class Toolbox:
         delegate=None,
         secret="",
         extensions=None,
+        browser=None,
         plugin=None,
     ):
         self.ws = ws
@@ -161,6 +188,7 @@ class Toolbox:
         self.denied = None
         self.observed = {}
         self.extensions = extensions
+        self.browser = browser
         self.plugin = plugin
         self.programs = {
             k: v for k, v in (extensions.commands if extensions else {}).items() if isinstance(v, Program)
@@ -168,6 +196,10 @@ class Toolbox:
         self.specs = [*READ, PLAN]
         if self.can_write:
             self.specs.extend(WRITE)
+            if browser is not None:
+                self.specs.append(BROWSER)
+            if extensions is not None:
+                self.specs.append(CYBER)
             if plugin:
                 self.specs.append(
                     spec(
@@ -245,6 +277,30 @@ class Toolbox:
         ws = self.ws
         if self.plugin and self.plugin.get("installed") and name != "update_plan":
             raise Problem("Plugin déjà installé · " + self.plugin["installed"])
+        if name == "verify_file":
+            return harness.verify(ws, **a)
+        if name == "browser":
+            action = a["action"]
+            if action not in browsing.OBSERVE:
+                detail = a["target"]
+                if action in ("upload", "download", "screenshot"):
+                    detail += " · " + a["value"]
+                if action == "screenshot":
+                    detail += " · capture transmise au modèle compatible"
+                self.authorize(
+                    "browser", f"Navigateur · {action} · {a['tab'] or 'actif'} · {detail} ?", force=force
+                )
+            self.ui.busy("Navigateur · " + action)
+            try:
+                return self.browser.run(ws, **a)
+            finally:
+                self.ui.stop_busy()
+        if name == "cyber":
+            if a["action"] == "baseline" or a["output"]:
+                self.authorize(
+                    "file", f"Rapport · {a['action']} · {a['output'] or a['option']} ?", force=force
+                )
+            return cyber.report(ws, self.extensions.home, **a)
         if name == "install_plugin":
             self.authorize("file", "Installer et activer le plugin " + a["name"] + " ?", force=force)
             result = install(
@@ -353,6 +409,12 @@ class Toolbox:
 
 
 def action_label(name, args):
+    if name in ("browser", "cyber"):
+        return ("Navigateur" if name == "browser" else "Cyber") + " · " + clip(args["action"], 32)
+    if name == "harness_status":
+        return "Journal du tour"
+    if name == "verify_file":
+        return "Contrôle · " + clip(args["path"], 200)
     action = {
         "list_files": "Fichiers",
         "read_file": "Lecture",

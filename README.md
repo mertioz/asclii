@@ -6,7 +6,7 @@ Des agents de code OpenAI et DeepSeek dans le terminal, sous Linux et Windows. D
 
 ![Accueil animé sur fond noir carmin dans PowerShell](docs/apercu.png)
 
-[112 commandes et 11 alias](docs/commandes.md) · [Changements de commandes](docs/migration-commandes.md) · [Extensions locales](docs/extensions.md) · [Sources, compilation et tests](docs/developpement.md)
+[115 commandes et 11 alias](docs/commandes.md) · [Changements de commandes](docs/migration-commandes.md) · [Extensions locales](docs/extensions.md) · [Sources, compilation et tests](docs/developpement.md)
 
 ## Contrôler ASCLII depuis Android
 
@@ -30,6 +30,8 @@ Avec Python 3.12 ou plus récent, le module `venv` avec pip, Git et une session 
 4. Essaie `/quick Réponds simplement OK`. Cette demande utilise tes crédits. Les droits et le coût exact dépendent du compte et du modèle dans AI Gateway.
 
 Sur Linux, la clé Vercel est conservée dans le trousseau du bureau si `/usr/bin/secret-tool` et Secret Service sont disponibles. Pour une clé temporaire, utilise `/connect vercel session` dans le terminal interactif. La variable `AI_GATEWAY_API_KEY` est prioritaire au prochain lancement. `/logout vercel` supprime la clé locale. Les accès directs OpenAI et DeepSeek utilisent également le trousseau Linux lorsqu’il est disponible.
+
+Une nouvelle exécution de `sh install-linux.sh` met aussi la copie locale à jour si la version du dépôt est plus récente.
 
 Les conversations Linux sont conservées sans chiffrement applicatif dans `~/.local/share/asclii` par défaut. Les outils de commande utilisent PowerShell si `pwsh` est installé, sinon Bash ou `/bin/sh`. Ils s’exécutent avec les droits de ton compte.
 
@@ -360,7 +362,7 @@ Les tours ordinaires utilisent `store: false` sur Responses. Persistent et `/rem
 
 `/init` écrit un fichier `AGENTS.md` s’il est absent. Les consignes à la racine du dossier sont relues à chaque nouvelle demande. `/diff` montre les changements Git et les fichiers non suivis lisibles. `/diff turn` fonctionne aussi hors dépôt. `/undo` retire un tour et rétablit ses éditions structurées. `/redo` les réapplique. `/restore` permet de revenir à un repère de la session. Si un fichier a changé entre-temps, la restauration s’arrête pour préserver l’édition externe.
 
-**La restauration couvre les outils de fichiers de l’agent.** Les commandes shell, Git, les créations manuelles comme `/init`, les exports, les plugins, les appels MCP et les opérations distantes ont leurs propres effets. Un repère de session ne remplace pas une sauvegarde ou un commit.
+**La restauration couvre les outils de fichiers de l’agent.** Les commandes shell, Git, les créations manuelles comme `/init`, les exports, les plugins, les actions du navigateur, les rapports, les appels MCP et les opérations distantes ont leurs propres effets. Un repère de session ne remplace pas une sauvegarde ou un commit.
 
 - `/new` ouvre une discussion neuve. `/fork 3` repart du troisième tour dans une autre discussion.
 - `/sessions` liste les fils du projet. `/sessions all` inclut les autres dossiers. `/timeline` affiche les échanges.
@@ -414,6 +416,77 @@ asclii exec resume --last
 ```
 
 `--json` produit des événements JSON Lines. `answer` porte la réponse finale, `done` l’identifiant et les compteurs, `detached` la référence de reprise. `--quiet` imprime la réponse seule. En mode non interactif, les actions qui exigent un accord sont refusées. `-o` refuse de remplacer un fichier existant. Les sorties sont encodées en UTF-8. Utilise `asclii --help` et `asclii --list-commands` pour la référence locale.
+
+## Piloter Chrome, Brave ou Chromium
+
+Le modèle actif peut ouvrir des pages, lire leur contenu, manipuler des formulaires et comparer plusieurs fenêtres. Le navigateur fonctionne sur le PC. Le pilote Playwright est installé avec ASCLII et utilise un navigateur Chromium présent sur ta machine. Tu peux demander directement « Ouvre Brave, compare ces deux pages dans deux fenêtres et relève les différences » avec un modèle qui accepte les outils.
+
+```text
+/browser list
+/browser start brave
+/browser goto https://www.python.org/
+/browser window https://docs.python.org/3/
+/browser tabs
+/browser task Compare les deux onglets et indique où se trouve la documentation.
+/browser screenshot preuve.png
+/browser stop
+```
+
+- **Choisir un navigateur.** `/browser list` cherche Brave, Chrome, Chromium, Edge, Vivaldi et Opera. `/browser start` accepte aussi le chemin d’un autre exécutable compatible. Tu peux lancer plusieurs navigateurs dans le même terminal. Les fenêtres gérées par ASCLII utilisent des profils temporaires séparés.
+- **Rattacher un navigateur existant.** `/browser attach 9222` utilise le [protocole CDP de Playwright](https://playwright.dev/python/docs/api/class-browsertype#browser-type-connect-over-cdp) sur un port local déjà ouvert par le navigateur. Les onglets de cette instance deviennent accessibles. Une fenêtre ordinaire ne peut pas être prise en main automatiquement. [Chrome impose des conditions particulières au profil de débogage](https://developer.chrome.com/blog/remote-debugging-port).
+- **Choisir une page.** `/browser open URL` crée un onglet, `/browser window URL` une fenêtre, `/browser goto URL` utilise l’onglet actif. `/browser tabs` donne les identifiants et marque l’onglet actif d’une étoile. Utilise `/browser use identifiant`, `/browser back`, `/browser forward`, `/browser reload` ou `/browser close identifiant`.
+- **Repérer les éléments.** `/browser snapshot` donne la structure de la page et les références des éléments. `/browser read` extrait le texte. Pour une cible, copie une référence de la page actuelle, ou utilise `css=#nom` ou `text=Valider`. Une navigation invalide les anciennes références.
+- **Agir.** Exemples avec `/browser fill css=#nom Alice`, `/browser click text=Valider`, `/browser press Enter`, `/browser scroll 500` et `/browser expect Bienvenue`. Autres actions disponibles avec `select`, `check`, `uncheck`, `hover`, `dblclick`, `drag`, `point X Y` et `wait`.
+- **Fichiers.** `/browser upload css=#piece document.pdf` renseigne un champ fichier. `/browser download text=Exporter rapport.csv` enregistre un téléchargement dans le projet. Les captures et téléchargements demandent une destination libre.
+- **Fermer.** `/browser stop` ferme les fenêtres lancées par ASCLII et détache les instances externes. La fermeture du terminal, un changement de projet ou de fournisseur termine aussi le pilotage. Pour conserver le navigateur entre deux demandes, travaille dans le même terminal. Pour un scénario sans affichage, définis `ASCLII_BROWSER_HEADLESS=1` avant le lancement.
+
+Le modèle reçoit les observations des pages qu’il consulte. Une capture demandée par son outil peut aussi lui être transmise s’il accepte les images. Les champs de mot de passe sont masqués dans les captures, mais une page ou une image peut contenir d’autres informations personnelles. Les actions de navigation demandées par le modèle suivent les permissions du terminal. `/web` reste la fonction de recherche du fournisseur.
+
+## Vérifier et automatiser avec le harness
+
+`/harness` affiche les actions du tour, leur durée et leurs résultats. `/harness 2` consulte le deuxième tour. `/harness export journal.json` écrit la trace dans le projet. Le journal distingue une action exécutée, un contrôle réussi, un échec et une opération incertaine après interruption. Le compteur de contrôles correspond aux vérifications explicites. Un test antérieur à une nouvelle modification du fichier ne couvre pas cette modification.
+
+`/harness run scénario.json` exécute une liste locale d’étapes sans appel au modèle. Le terminal vérifie les noms et arguments, utilise les permissions habituelles et arrête le scénario au premier échec. Les actions déjà réalisées sont conservées. Pour le rejouer, utilise des sélecteurs stables. Le champ `as` nomme un onglet et `tab` le retrouve dans les étapes suivantes.
+
+```json
+[
+  {"tool":"browser","action":"open","target":"https://www.python.org/","as":"accueil"},
+  {"tool":"browser","action":"window","target":"https://docs.python.org/3/","as":"guide"},
+  {"tool":"browser","tab":"accueil","action":"expect","value":"Python"},
+  {"tool":"browser","tab":"guide","action":"screenshot","value":"guide.png"},
+  {"tool":"verify_file","path":"guide.png","check":"exists"}
+]
+```
+
+Le contrôle `verify_file` accepte `exists`, `missing`, `json`, `contains`, `absent`, `equals` ou `sha256`. Pour les quatre derniers, fournis aussi `expected`. La trace du scénario reste consultable dans ce terminal jusqu’au prochain scénario, tour IA ou changement de discussion. Les traces des tours IA sont conservées avec la session.
+
+## Outils de cybersécurité intégrés
+
+`/cyber` liste les analyses. Ces commandes locales fonctionnent sans clé API et produisent du JSON. Le modèle a accès aux mêmes analyses via l’outil `cyber` et peut recevoir les rapports qu’il demande. La commande directe n’envoie rien au fournisseur.
+
+```text
+/cyber audit .
+/cyber sbom . --out composants.json
+/cyber baseline src --option avant
+/cyber diff src --option avant
+/cyber logs journal.log
+/cyber indicators journaux --option indicateurs.txt
+```
+
+| Commandes | Résultat |
+| --- | --- |
+| `audit`, `inventory` | Inventaire du périmètre, tailles, types, fichiers ignorés pendant la lecture. L’audit regroupe aussi les contrôles de configuration, les indices de secrets, les permissions et les dépendances. |
+| `secrets`, `permissions`, `config` | Emplacements de secrets possibles sans leur valeur, bits de permissions inhabituels, quelques réglages Docker et YAML. |
+| `deps`, `sbom` | Dépendances déclarées dans les manifestes Python, npm, Go et Cargo pris en charge. La nomenclature CycloneDX 1.5 distingue les contraintes des versions exactes. |
+| `hash`, `checksums` | Empreinte SHA-256 d’un fichier ou comparaison avec un manifeste SHA256SUMS local. |
+| `baseline`, `diff` | Repère d’intégrité nommé dans les données du compte, puis liste des ajouts, suppressions et modifications. Un nom déjà utilisé est conservé. |
+| `duplicates`, `timeline` | Groupes de fichiers identiques et chronologie des modifications en UTC. |
+| `logs`, `indicators` | Comptages d’événements courants et numéros de ligne. Pour les indicateurs, fournis un fichier de chaînes littérales, une par ligne. |
+| `sarif`, `har`, `archive` | Synthèse par règle et niveau, statistiques HTTP d’une capture HAR, examen des métadonnées et chemins d’une archive ZIP sans extraction. |
+
+La recherche par dossier reprend les exclusions du projet et de Git. Les contrôles de contenu sont limités aux fichiers texte lisibles de 2 Mo maximum et l’inventaire par dossier à 10 000 fichiers. Les résultats restent partiels pour les formats inconnus ou les fichiers exclus. Une alerte demande interprétation. L’inventaire des dépendances ne consulte pas de base de vulnérabilités.
+
+Pour enregistrer un rapport complet, ajoute `--out nouveau.json`. En scénario local, `{"tool":"cyber","action":"secrets","target":"src","assert":{"findings_count":0}}` compare le champ du rapport à la valeur attendue.
 
 ## Ajouter un plugin avec le modèle actif
 

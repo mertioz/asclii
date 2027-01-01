@@ -105,3 +105,23 @@ def test_linux_update_tag_and_activation(env, linux, monkeypatch):
     assert "9.8.7 prêt" in linux.check(install=True, automatic=True)
     assert pointer.read_text().strip() == "9.8.7"
     assert calls[-1][-3:] == ["-p", "vercel", "models"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Verrou Linux")
+def test_newer_checkout_replaces_old_version_only(env, monkeypatch):
+    # install-linux.sh charge le module du clone, même avec une autre version déjà installée.
+    source = Path(__file__).parents[1] / "src/asclii/linux_install.py"
+    monkeypatch.setattr(linux_install, "__file__", str(source))
+    pointer = env.root / "current.txt"
+    pointer.write_text("1.9.4")
+    calls = []
+
+    def install(root, number, *, source):
+        assert (source / "src/asclii/cyber.py").is_file()
+        calls.append(number)
+        pointer.write_text(number)
+
+    monkeypatch.setattr(linux_install, "install_version", install)
+    for version in ("1.11.0", "1.11.0", "1.10.0"):
+        linux_install.install_source(env.root, version)
+    assert calls == ["1.11.0"]

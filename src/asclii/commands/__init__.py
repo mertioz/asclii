@@ -127,6 +127,7 @@ def load_commands():
     for module in (
         "account",
         "agents",
+        "automation",
         "conversation",
         "extras",
         "history",
