@@ -191,7 +191,8 @@ class Suggestions(Completer):
                 "cyber": list(cyber.ACTIONS),
                 "harness": ["run", "export"],
                 "keys": ["list", "add", "add session", "test", "move", "remove", "export", *PROVIDERS],
-                "update": ["status", "check", "now", "on", "off"],
+                "update": ["status", "check", "now", "on", "off"]
+                + (["main", "stable"] if app.updates.linux else []),
                 "logout": list(PROVIDERS),
                 "agent": list(app.ext.agents),
                 "terminal": list(app.ext.agents),

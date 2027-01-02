@@ -47,11 +47,14 @@ Pour chaque nouvel appel, le CLI distingue la sélection, le modèle déclaré p
 
 ### Mises à jour Linux
 
-Le minuteur utilisateur `asclii-update.timer` consulte la [dernière publication stable](https://github.com/mertioz/asclii/releases/latest) toutes les 15 minutes tant que ta session systemd est active, même si le CLI est fermé. Un changement de la branche principale seul ne déclenche aucune installation.
+Le minuteur utilisateur `asclii-update.timer` vérifie la source choisie toutes les 15 minutes tant que la session systemd est active, même si le terminal est fermé. Le choix reste enregistré pour le compte Linux et s’applique aussi à la commande `asclii update`.
 
-- `/update` ou `asclii update` vérifie immédiatement la dernière publication et installe toute version stable plus récente.
-- `/update check` vérifie sans installer. `/update status` affiche le dernier résultat. `/update off` et `/update on` suspendent ou réactivent les contrôles automatiques.
-- Chaque nouvelle version est installée depuis le tag GitHub correspondant dans un environnement isolé. Le lanceur change de version après vérification du démarrage et de la présence du support Linux et Vercel. Relance `asclii` pour l'utiliser. Le dossier source et les sessions en cours sont préservés.
+- `/update main` suit la [branche principale](https://github.com/mertioz/asclii/tree/main). Une hausse de version poussée sur cette branche suffit, sans publication GitHub. Les mises à jour automatiques, si elles sont actives, exécutent alors du code provenant de cette branche.
+- `/update stable` revient aux [publications stables](https://github.com/mertioz/asclii/releases/latest), la source par défaut.
+- `/update check` vérifie sans installer. `/update` ou `/update now` installe immédiatement une version supérieure. `/update status` affiche la source, la version active, celle du prochain lancement et le dernier contrôle de cette source.
+- `/update off` et `/update on` suspendent ou réactivent le contrôle automatique sans changer de source.
+
+Avec `main`, ASCLII lit le numéro dans le `pyproject.toml` du commit détecté. Le numéro doit augmenter et correspondre à celui de `src/asclii/__init__.py`. Un commit à version identique ne remplace pas l’installation. ASCLII vérifie la révision Git téléchargée, prépare un environnement isolé et teste le lancement avant de basculer. Les fenêtres déjà ouvertes gardent leur version. Relance `asclii` pour utiliser la nouvelle.
 
 ## Installation sous Windows
 

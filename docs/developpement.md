@@ -59,7 +59,7 @@ Prévois Inno Setup 6 avec la langue française et le compilateur C# du .NET Fra
 .\release.ps1
 ```
 
-Publie sous une étiquette stable `vX.Y.Z` sur `mertioz/asclii` avec `asclii-setup-x64.exe`, `asclii-windows-x64.zip` et `SHA256SUMS.txt`. L’installateur est le seul fichier installé par la mise à jour automatique. Les commits sur `main`, les brouillons et les préversions ne déclenchent pas d’installation. La vérification s’appuie sur les [métadonnées de GitHub](https://docs.github.com/en/rest/releases/assets) et suppose que le dépôt de publication est fiable.
+Publie sous une étiquette stable `vX.Y.Z` sur `mertioz/asclii` avec `asclii-setup-x64.exe`, `asclii-windows-x64.zip` et `SHA256SUMS.txt`. Sous Windows, la mise à jour automatique utilise uniquement cet installateur. Le canal Linux `/update main` peut installer un commit du dépôt sans publication dès que le numéro de version augmente. La vérification s’appuie sur les [métadonnées de GitHub](https://docs.github.com/en/rest/releases/assets) et suppose que le dépôt de publication est fiable.
 
 Pour un essai isolé de l’installateur, utilise `/ASCLIIISOLATED=1` avec `/DIR="chemin absolu vers un dossier de test neuf"`. Cette option évite les raccourcis, la modification du PATH et l’inscription aux applications installées. Définis `ASCLII_HOME` sur un dossier de test et `ASCLII_NO_UPDATE` à `1` pour des essais hors ligne.
 

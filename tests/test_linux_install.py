@@ -33,7 +33,8 @@ def linux(env, monkeypatch):
 
 
 def test_linux_updates(env, linux, monkeypatch):
-    def apply(root, number, *, cancelled):
+    def apply(root, number, *, revision=None, cancelled):
+        assert revision is None
         assert not cancelled()
         assert root == env.root
         (root / "current.txt").write_text(number)
@@ -125,3 +126,158 @@ def test_newer_checkout_replaces_old_version_only(env, monkeypatch):
     for version in ("1.11.0", "1.11.0", "1.10.0"):
         linux_install.install_source(env.root, version)
     assert calls == ["1.11.0"]
+
+
+def main_responses(number="9.8.7", revision="a" * 40):
+    import httpx
+
+    return [
+        {"ref": "refs/heads/main", "object": {"type": "commit", "sha": revision}},
+        httpx.Response(200, text=f'[project]\nname="asclii"\nversion="{number}"\n'),
+    ]
+
+
+def test_main_check_and_timer_use_same_pinned_revision(env, linux, monkeypatch):
+    pointer = env.root / "current.txt"
+    linux.set_channel("main")
+    timer = updates.Updates(env.home, Settings(), transport=env.client.transport)
+    assert timer.channel == "main" and "branche main" in str(timer.status())
+    env.replies.extend(main_responses() + main_responses())
+    calls = []
+
+    def run(command, directory, **kw):
+        assert pointer.read_text() == __version__
+        calls.append(command)
+        if command[:2] == ["git", "init"]:
+            Path(command[-1]).mkdir()
+        if command[:2] == ["git", "rev-parse"]:
+            return "a" * 40
+        if command[:2] == ["git", "checkout"]:
+            (Path(directory) / "pyproject.toml").write_text('[project]\nname="asclii"\nversion="9.8.7"\n')
+        if "--verify-install" in command:
+            return "asclii 9.8.7"
+
+    monkeypatch.setattr(linux_install, "run", run)
+    assert "9.8.7 disponible" in linux.check(install=False)
+    assert not calls and pointer.read_text() == __version__
+    assert str(env.requests[0].url) == updates.MAIN_REF
+    assert (
+        str(env.requests[1].url)
+        == f"https://raw.githubusercontent.com/{updates.REPO}/{'a' * 40}/pyproject.toml"
+    )
+    assert "9.8.7 prêt" in timer.check(install=True, automatic=True)
+    assert [c[-1] for c in calls if c[:2] in (["git", "fetch"], ["git", "checkout"])] == ["a" * 40] * 2
+    assert updates.active_number(env.root) == "9.8.7"
+    assert linux_install.installed_revision(env.root, "9.8.7") == "a" * 40
+    assert "aaaaaaaaaaaa" in str(linux.status())
+    linux.set_channel("stable")
+    assert timer.channel == "stable"
+    env.replies.append(RELEASE)
+    timer.check(install=True)
+    assert str(env.requests[-1].url) == updates.LATEST
+
+
+@pytest.mark.parametrize(
+    "stage", ["ref", "type", "sha", "toml", "project", "version", "missing", "rate", "oversize"]
+)
+def test_bad_main_metadata_never_falls_back_to_up_to_date(env, linux, stage):
+    import httpx
+
+    linux.set_channel("main")
+    ref, manifest = main_responses()
+    if stage == "ref":
+        ref["ref"] = "refs/tags/main"
+    elif stage == "type":
+        ref["object"]["type"] = "tree"
+    elif stage == "sha":
+        ref["object"]["sha"] = "../main"
+    elif stage == "toml":
+        manifest = httpx.Response(200, text="invalid")
+    elif stage == "project":
+        manifest = httpx.Response(200, text='[project]\nname="other"\nversion="9.9.9"')
+    elif stage == "version":
+        _, manifest = main_responses("9.8.7-rc1")
+    elif stage == "missing":
+        manifest = httpx.Response(404)
+    elif stage == "rate":
+        ref = httpx.Response(403)
+    elif stage == "oversize":
+        manifest = httpx.Response(200, content=b"X" * (1024 * 1024 + 1))
+    env.replies.extend([ref, manifest])
+    with pytest.raises(Problem):
+        linux.check(install=True)
+    assert "à jour" not in linux.read_state()["message"]
+    assert updates.active_number(env.root) == __version__
+
+
+@pytest.mark.parametrize("failure", ["fetch", "checkout", "version", "verify", "cancel"])
+def test_main_failure_keeps_previous_installation(env, linux, monkeypatch, failure):
+    linux.set_channel("main")
+    env.replies.extend(main_responses())
+
+    def fake_run(command, directory, **kw):
+        if command[:2] == ["git", "init"]:
+            Path(command[-1]).mkdir()
+        if command[:2] == ["git", "rev-parse"]:
+            mismatch = (failure == "fetch" and command[-1] == "FETCH_HEAD") or (
+                failure == "checkout" and command[-1] == "HEAD"
+            )
+            return ("b" if mismatch else "a") * 40
+        if command[:2] == ["git", "checkout"]:
+            version = "9.8.6" if failure == "version" else "9.8.7"
+            (Path(directory) / "pyproject.toml").write_text(
+                f'[project]\nname="asclii"\nversion="{version}"'
+            )
+        if "--verify-install" in command:
+            if failure == "cancel":
+                Settings(auto_update=False).save(env.home)
+            return "asclii 9.8.6" if failure == "verify" else "asclii 9.8.7"
+
+    monkeypatch.setattr(linux_install, "run", fake_run)
+    with pytest.raises(Problem):
+        linux.check(install=True, automatic=True)
+    assert updates.active_number(env.root) == __version__
+    assert not (env.root / "versions/9.8.7").exists()
+
+
+def test_main_equal_version_different_commit_or_older_no_install(env, linux, monkeypatch):
+    linux.set_channel("main")
+    path = env.root / "versions" / __version__ / "revision.txt"
+    path.parent.mkdir(parents=True)
+    path.write_text("b" * 40)
+    monkeypatch.setattr(
+        linux_install, "install_version", lambda *a, **kw: pytest.fail("installation injustifiée")
+    )
+    env.replies.extend(main_responses(__version__) + main_responses("0.0.1"))
+    assert "sans hausse" in linux.check(install=True)
+    assert "aucune rétrogradation" in linux.check(install=True)
+    assert path.read_text() == "b" * 40
+
+
+def test_update_channel_only_on_managed_linux(env):
+    updater = updates.Updates(env.home, Settings(), transport=env.client.transport)
+    updater.linux = False
+    with pytest.raises(Problem):
+        updater.set_channel("main")
+    assert not env.requests
+
+
+def test_channel_command_distinguishes_previous_check(env, linux):
+    from asclii.application import App
+    from asclii.ui import UI
+
+    app = App(env.store, UI(env.store.config, interactive=False), env.s, client=env.client)
+    app.updates = linux
+    try:
+        env.replies.extend([RELEASE, *main_responses()])
+        app.execute("/update check")
+        assert "9.8.7 disponible" in str(linux.status())
+        app.execute("/update main")
+        assert "9.8.7 disponible" not in str(linux.status())
+        app.execute("/update check")
+        assert "9.8.7 disponible · main" in str(linux.status())
+        assert len(env.requests) == 3 and updates.active_number(env.root) == __version__
+        app.execute("/update stable")
+        assert linux.channel == "stable"
+    finally:
+        app.close()

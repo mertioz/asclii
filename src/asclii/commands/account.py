@@ -916,11 +916,15 @@ def usage(a, arg, key):
 @command(
     "update",
     "Système",
-    "Vérifier ou installer la dernière version stable depuis GitHub",
+    "Vérifier ou installer la dernière version depuis GitHub",
     "",
-    "[status | check | now | on | off]",
+    "[status | check | now | on | off | main | stable]",
 )
 def update(a, arg, key):
+    if arg in ("main", "stable"):
+        a.updates.set_channel(arg)
+        a.ui.ok(f"Source Linux · {arg} · /update check pour vérifier.")
+        return
     if arg in ("on", "off"):
         a.cfg.auto_update = arg == "on"
         a.configure()
@@ -936,8 +940,12 @@ def update(a, arg, key):
         a.ui.table(("Mises à jour", "État"), a.updates.status(), kind="updates")
         return
     if arg not in ("", "check", "now"):
-        raise Problem("Utilise /update, /update check, /update status, /update on ou /update off.")
-    a.ui.busy("GitHub · vérification des versions stables")
+        raise Problem("Consulte /help update pour les options.")
+    a.ui.busy(
+        "GitHub · vérification de main"
+        if a.updates.channel == "main"
+        else "GitHub · vérification des versions stables"
+    )
     try:
         message = a.updates.check(install=arg != "check")
     finally:

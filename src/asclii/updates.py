@@ -21,11 +21,12 @@ import httpx
 import truststore
 
 from . import __version__, linux_install
-from .common import Problem, load_json, new_child_env, write_json
+from .common import Problem, atomic_write, load_json, new_child_env, write_json
 from .processes import HIDDEN
 
 REPO = "mertioz/asclii"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+MAIN_REF = f"https://api.github.com/repos/{REPO}/git/ref/heads/main"
 ASSET = "asclii-setup-x64.exe"
 DOWNLOAD = f"https://github.com/{REPO}/releases"
 HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
@@ -105,10 +106,13 @@ class Release:
         return cls(number, url, digest[7:], size)
 
 
-def latest(client, *, linux=False):
-    with client.stream("GET", LATEST, headers={"Accept": "application/vnd.github+json"}) as response:
+def github_bytes(client, url, *, missing):
+    headers = {"Cache-Control": "no-cache"}
+    if url.startswith("https://api.github.com/"):
+        headers["Accept"] = "application/vnd.github+json"
+    with client.stream("GET", url, headers=headers) as response:
         if response.status_code == 404:
-            raise Problem("Aucune version stable publiée sur GitHub.")
+            raise Problem(missing)
         if response.status_code != 200:
             raise Problem(f"GitHub indisponible · HTTP {response.status_code}.")
         data = bytearray()
@@ -116,6 +120,37 @@ def latest(client, *, linux=False):
             data.extend(block)
             if len(data) > 1024 * 1024:
                 raise Problem("Réponse GitHub trop grande.")
+    return bytes(data)
+
+
+def latest_main(client):
+    """Lire le manifeste de la révision exacte pointée par main."""
+    raw = github_bytes(client, MAIN_REF, missing="Branche main introuvable sur GitHub.")
+    try:
+        ref = json.loads(raw)
+        obj = ref["object"]
+        revision = obj["sha"]
+        if (
+            ref["ref"] != "refs/heads/main"
+            or obj["type"] != "commit"
+            or not isinstance(revision, str)
+            or not re.fullmatch(r"[a-f0-9]{40}", revision)
+        ):
+            raise ValueError
+    except (ValueError, TypeError, KeyError) as exc:
+        raise Problem("Révision de main invalide sur GitHub.") from exc
+    manifest = github_bytes(
+        client,
+        f"https://raw.githubusercontent.com/{REPO}/{revision}/pyproject.toml",
+        missing="pyproject.toml introuvable sur main.",
+    )
+    number = linux_install.project_version(manifest)
+    version(number)
+    return number, revision
+
+
+def latest(client, *, linux=False):
+    data = github_bytes(client, LATEST, missing="Aucune version stable publiée sur GitHub.")
     try:
         payload = json.loads(data)
         return stable_number(payload) if linux else Release.parse(payload)
@@ -237,11 +272,35 @@ class Updates:
             return {}
         return state if isinstance(state, dict) else {}
 
+    @property
+    def channel(self):
+        if not self.linux:
+            return "stable"
+        try:
+            channel = (self.root / "channel.txt").read_text("ascii").strip()
+        except FileNotFoundError:
+            return "stable"
+        if channel not in ("main", "stable"):
+            raise Problem("Source inconnue. Utilise /update main ou /update stable.")
+        return channel
+
+    def set_channel(self, channel):
+        if not self.linux or channel not in ("main", "stable"):
+            raise Problem("Le choix de source nécessite l’installation Linux.")
+        with _lock(self.root / "update.lock"):
+            atomic_write(self.root / "channel.txt", (channel + "\n").encode("ascii"))
+
     def status(self):
         state = self.read_state()
-        rows = [("En cours", __version__), ("Source", REPO + " · versions stables")]
+        rows = [
+            ("En cours", __version__),
+            ("Source", REPO + (" · branche main" if self.channel == "main" else " · versions stables")),
+        ]
         if self.root:
-            rows.append(("Au prochain démarrage", active_number(self.root)))
+            number = active_number(self.root)
+            rows.append(("Au prochain démarrage", number))
+            if self.linux and (revision := linux_install.installed_revision(self.root, number)):
+                rows.append(("Révision installée", revision[:12]))
         rows.append(
             (
                 "Automatique",
@@ -254,7 +313,7 @@ class Updates:
                 else "désactivé",
             )
         )
-        if state.get("date"):
+        if state.get("date") and state.get("channel", "stable") == self.channel:
             rows += [
                 ("Dernière vérification", str(state["date"])),
                 ("Résultat", str(state.get("message", ""))),
@@ -303,30 +362,46 @@ class Updates:
                 "checked": time.time() if checked else None,
                 "date": datetime.now().astimezone().isoformat(timespec="minutes"),
                 "message": message,
+                "channel": self.channel,
             },
         )
 
     def _check(self, client, install, automatic):
         current = active_number(self.root)
-        release = latest(client, linux=self.linux)
-        number = release if self.linux else release.number
+        revision = None
+        if self.channel == "main":
+            number, revision = latest_main(client)
+            origin = f" · main {revision[:12]}"
+        else:
+            release = latest(client, linux=self.linux)
+            number = release if self.linux else release.number
+            origin = " · publication stable" if self.linux else ""
         if version(number) <= max(version(current), version(__version__)):
             if current != __version__:
                 return f"ASCLII {current} prêt · relance asclii pour l’utiliser."
-            return f"ASCLII {current} est à jour."
+            if self.linux and version(number) < version(current):
+                return f"ASCLII {current} installé · dernière version distante {number}{origin} · aucune rétrogradation."
+            if revision and linux_install.installed_revision(self.root, current) not in (None, revision):
+                return f"ASCLII {current} installé · main {revision[:12]} a changé sans hausse du numéro de version."
+            return f"ASCLII {current} est à jour{origin}."
         if not self.root:
             return f"ASCLII {number} disponible · installe la version Windows pour les mises à jour automatiques. {release.url}"
         if not install:
-            return f"ASCLII {number} disponible · /update now pour l’installer."
+            return f"ASCLII {number} disponible{origin} · /update now pour l’installer."
         if self.linux:
             linux_install.install_version(
                 self.root,
                 number,
+                revision=revision,
                 cancelled=lambda: (
                     self.stop.is_set() or (automatic and not self.cfg.load(self.home).auto_update)
                 ),
             )
-            return f"ASCLII {number} prêt · relance asclii pour l’utiliser."
+            if active_number(self.root) != number or (
+                revision and linux_install.installed_revision(self.root, number) != revision
+            ):
+                raise Problem("Activation Linux non confirmée. Consulte /update status.")
+            return f"ASCLII {number} prêt{origin} · relance asclii pour l’utiliser."
         with tempfile.TemporaryDirectory(prefix="asclii-update-") as directory:
             setup = Path(directory) / ASSET
             download(client, release, setup, self.stop)

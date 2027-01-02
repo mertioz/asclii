@@ -13,7 +13,7 @@ Les crochets signalent les arguments facultatifs. Les commandes personnelles s�
 | `/feedback [commentaire]` | Créer un ZIP de diagnostic local, sans conversation ni clé | — |
 | `/help [nom \| recherche]` | Voir les commandes et chercher par mot-clé | — |
 | `/reload` | Relire la configuration, les agents, commandes et compétences | — |
-| `/update [status \| check \| now \| on \| off]` | Vérifier ou installer la dernière version stable depuis GitHub | — |
+| `/update [status \| check \| now \| on \| off \| main \| stable]` | Vérifier ou installer la dernière version depuis GitHub | — |
 | `/warnings [clear]` | Voir les derniers avertissements de ce terminal | — |
 
 ## Fournisseurs

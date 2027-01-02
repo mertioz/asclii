@@ -88,17 +88,52 @@ def run(command, directory, *, timeout=180):
     return proc.stdout.strip()
 
 
-def install_version(root, number, *, source=None, cancelled=lambda: False):
+def project_version(manifest):
+    from .common import Problem
+
+    try:
+        meta = tomllib.loads(manifest.decode("utf-8"))["project"]
+        if meta["name"] != "asclii" or not isinstance(meta["version"], str):
+            raise ValueError
+        return meta["version"]
+    except (KeyError, ValueError, TypeError) as exc:
+        raise Problem("Manifeste pyproject.toml ASCLII invalide.") from exc
+
+
+def installed_revision(root, number):
+    try:
+        return (root / "versions" / number / "revision.txt").read_text("ascii").strip()
+    except FileNotFoundError:
+        return None
+
+
+def install_version(root, number, *, source=None, revision=None, cancelled=lambda: False):
     from .common import Problem, atomic_write
 
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", number):
         raise Problem("Numéro de version invalide.")
+    if revision is not None and (source is not None or not re.fullmatch("[a-f0-9]{40}", revision)):
+        raise Problem("Révision Git invalide.")
     destination = root / "versions" / number
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root, prefix=".build-") as work:
         work = Path(work)
         project = work / "project"
-        if source is None:
+        if revision is not None:
+            from .updates import REPO
+
+            # Ne jamais substituer une nouvelle tête de branche à la révision annoncée.
+            run(["git", "init", "-q", str(project)], work)
+            run(
+                ["git", "fetch", "--depth=1", "--no-tags", f"https://github.com/{REPO}.git", revision],
+                project,
+            )
+            if run(["git", "rev-parse", "FETCH_HEAD"], project) != revision:
+                raise Problem("Révision récupérée différente de celle annoncée pour main.")
+            run(["git", "checkout", "--detach", "--quiet", revision], project)
+            if run(["git", "rev-parse", "HEAD"], project) != revision:
+                raise Problem("Révision extraite différente de celle annoncée pour main.")
+        elif source is None:
             from .updates import REPO
 
             run(
@@ -126,9 +161,10 @@ def install_version(root, number, *, source=None, cancelled=lambda: False):
             )
             for name in ("pyproject.toml", "README.md", "LICENSE"):
                 shutil.copyfile(source / name, project / name)
-        meta = tomllib.loads((project / "pyproject.toml").read_text("utf-8"))["project"]
-        if meta["name"] != "asclii" or meta["version"] != number:
-            raise Problem("La version du projet ne correspond pas au tag GitHub.")
+        if project_version((project / "pyproject.toml").read_bytes()) != number:
+            raise Problem("La version du projet ne correspond pas à la version annoncée.")
+        if cancelled():
+            raise Problem("Mise à jour interrompue avant installation.")
         destination.mkdir()
         python = str(destination / "venv/bin/python")
         try:
@@ -153,6 +189,8 @@ def install_version(root, number, *, source=None, cancelled=lambda: False):
                 run([python, "-I", "-c", "import asclii.mobile_link"], work)
             if cancelled():
                 raise Problem("Mise à jour interrompue avant activation.")
+            if revision:
+                atomic_write(destination / "revision.txt", (revision + "\n").encode("ascii"))
             atomic_write(root / "current.txt", (number + "\n").encode())
         except BaseException:
             shutil.rmtree(destination)
