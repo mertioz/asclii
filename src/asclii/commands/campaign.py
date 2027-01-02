@@ -19,12 +19,15 @@ READONLY = ("status",)
     "",
     "[objectif | cibles | note cible résultat constat | issue cible constats énoncé | retest grief | "
     "attest [objectif] | export rapport.json]",
+    detail=assess.GUIDE,
 )
 def campaign(a, arg, key):
     action, tail = split_first(arg)
     home, ws = a.store.home, a.ws
     if not action:
-        return show(a, assess.status(ws, home))
+        result = show(a, assess.status(ws, home))
+        guide(a)
+        return result
     action = assess.ALIASES.get(action.lower(), action.lower())
     if action not in assess.ACTIONS:
         # Forme courte : « objectif | cibles » cadre la campagne sans verbe.
@@ -32,7 +35,8 @@ def campaign(a, arg, key):
             raise Problem(
                 "Action attendue · "
                 + ", ".join(assess.ACTIONS)
-                + " · ou « /assess objectif | cible · !motif » pour cadrer la campagne."
+                + " · ou « /assess objectif | cible · !motif » pour cadrer la campagne · "
+                + "/help assess pour le détail."
             )
         action, tail = "open", arg
     if a.permission == "read" and action not in READONLY:
@@ -112,8 +116,15 @@ def campaign(a, arg, key):
     elif action == "export":
         result = assess.report(ws, home, unquote(tail.strip()))
         a.ui.info(clip(result, 16000))
+        guide(a)
         return result
+    guide(a)
     return show(a, assess.status(ws, home))
+
+
+def guide(a):
+    """Rappelle les verbes de campagne après chaque commande, pour ne pas les oublier."""
+    a.ui.table(("Après /assess", "Ce que ça fait"), assess.GUIDE, kind="help")
 
 
 def file_issue(a, ws, home, tail):

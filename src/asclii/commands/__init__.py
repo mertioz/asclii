@@ -18,6 +18,8 @@ class Command:
     usage: str
     aliases: tuple[str, ...]
     fn: Callable
+    # Lignes (syntaxe, effet) des sous-commandes, affichées par /help nom et rappelées à l’usage.
+    detail: tuple[tuple[str, str], ...] = ()
 
 
 class Registry:
@@ -25,9 +27,9 @@ class Registry:
         self.commands = {}
         self.lookup = {}
 
-    def add(self, name, group, description, aliases="", usage=""):
+    def add(self, name, group, description, aliases="", usage="", detail=()):
         def register(func):
-            item = Command(name, group, description, usage, tuple(aliases.split()), func)
+            item = Command(name, group, description, usage, tuple(aliases.split()), func, tuple(detail))
             for key in (name, *item.aliases):
                 if key in self.lookup:
                     raise RuntimeError(f"Commande dupliquée {key}")

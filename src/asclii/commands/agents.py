@@ -58,6 +58,9 @@ def frame(a, arg):
         + (", ".join(scope["allow"]) or "projet entier")
         + (" · exclus " + ", ".join(scope["deny"]) if scope["deny"] else "")
     )
+    from .campaign import guide
+
+    guide(a)
     return goal.strip()
 
 

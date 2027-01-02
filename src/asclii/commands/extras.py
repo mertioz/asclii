@@ -27,10 +27,18 @@ def help_command(a, arg, key):
         return
     if term == "all":
         term = ""
+    head, sub = split_first(term)
+    if sub and (item := a.registry.lookup.get(head)) and item.detail:
+        rows = [row for row in item.detail if sub in " ".join(row).lower()] or item.detail
+        a.ui.heading("/" + item.name + " " + sub)
+        a.ui.table(("Après /" + item.name, "Ce que ça fait"), rows, kind="help")
+        return
     if term in a.registry.lookup:
         cmd = a.registry.lookup[term]
         a.ui.heading("/" + cmd.name + " " + cmd.usage)
         a.ui.info(cmd.help)
+        if cmd.detail:
+            a.ui.table(("Après /" + cmd.name, "Ce que ça fait"), cmd.detail, kind="help")
         if cmd.aliases:
             a.ui.info("Alias · " + "  ".join("/" + k for k in cmd.aliases))
         return

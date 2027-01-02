@@ -6,6 +6,7 @@ import json
 import pytest
 from rich.console import Console
 
+from asclii import assess
 from asclii.application import App
 from asclii.common import Problem
 from asclii.ui import UI
@@ -295,3 +296,37 @@ def test_delegated_child_keeps_the_name_given_by_the_parent(app, env, monkeypatc
     app.ask("Cherche une faille dans le périmètre")
     (child_id,) = app.s.child_usage
     assert app.store.get(child_id).name == "cache"
+
+
+def test_campaign_verbs_are_explained_and_recalled(env):
+    screen = io.StringIO()
+    ui = UI(env.store.config, interactive=False, console=Console(file=screen, width=145))
+    app = App(env.store, ui, env.s, permission="full", client=env.client)
+    try:
+        # Chaque commande de campagne rappelle ce que font les verbes.
+        app.execute("/assess open Prouver l’exposition")
+        assert "cadrer la campagne" in screen.getvalue()
+        assert "revérifier un grief" in screen.getvalue()
+
+        # /help assess détaille les sous-commandes.
+        screen.seek(0)
+        screen.truncate()
+        app.execute("/help assess")
+        text = screen.getvalue()
+        assert all(usage in text for usage, _ in assess.GUIDE)
+
+        # /help assess <verbe> ne garde que ce verbe.
+        screen.seek(0)
+        screen.truncate()
+        app.execute("/help assess retest")
+        text = screen.getvalue()
+        assert "revérifier un grief" in text and "cadrer la campagne" not in text
+
+        # Le cadrage par /redteaming rappelle aussi les verbes.
+        screen.seek(0)
+        screen.truncate()
+        env.replies.append(reply())
+        app.execute("/redteaming Prouver l’accès | service.local")
+        assert "cadrer la campagne" in screen.getvalue()
+    finally:
+        app.close()

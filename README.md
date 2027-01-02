@@ -549,7 +549,9 @@ mêmes actions (`set_aim`, `allow_target`, `note_observation`, `open_lead`,
 ```
 
 Un verbe inconnu, ou une barre verticale dans la saisie, cadre la campagne : objectif à gauche,
-cibles à droite (`!motif` exclut). Sans argument, `/assess` rend l’état. Les constats et les
+cibles à droite (`!motif` exclut). Sans argument, `/assess` rend l’état. Chaque commande de
+campagne rappelle, sous forme de tableau, ce que font les verbes ; `/help assess` les détaille et
+`/help assess retest` (ou n’importe quel verbe) n’affiche que celui-là. Les constats et les
 griefs se citent directement (`o1,g2`) sans option ; le niveau d’un grief est facultatif et se
 déduit des témoins reproductibles. Sans référence, `/assess attest` conclut avec tous les griefs
 confirmés.

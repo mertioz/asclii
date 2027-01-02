@@ -39,6 +39,21 @@ ALIASES = {
     "withdraw": "retract",
     "close": "attest",
 }
+# Ce que fait chaque verbe, dans l’ordre d’usage : rappelé après chaque commande de
+# campagne et affiché par /help assess.
+GUIDE = (
+    ("objectif | cible · !exclu", "cadrer la campagne : objectif à prouver et périmètre autorisé"),
+    ("aim objectif", "ajouter un objectif à prouver"),
+    ("scope cible · !motif", "corriger le périmètre · ! exclut une cible"),
+    ("note cible ok|non|erreur constat", "consigner un fait vu · --witness fichier en fait une preuve"),
+    ("lead hypothèse o1,g1", "ouvrir une piste à tester, appuyée sur des constats"),
+    ("issue cible nature o1 énoncé", "déposer un grief · niveau indice ou prouve, déduit du témoin"),
+    ("retest g1", "revérifier un grief par son seul témoin · un échec le retire"),
+    ("retract g1 motif", "retirer un grief à la main"),
+    ("attest [a1 g1]", "conclure : les griefs confirmés étayent l’objectif"),
+    ("seal", "sceller la campagne · plus aucune modification"),
+    ("export rapport.json", "écrire le dossier complet en JSON"),
+)
 OUTCOMES = ("ok", "negative", "error")
 # Formes tapées à la main, ramenées aux trois résultats canoniques.
 OUTCOME_ALIASES = {

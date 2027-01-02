@@ -4,9 +4,9 @@ VSVersionInfo(
   kids=[
     StringFileInfo([StringTable('040c04b0', [
         StringStruct('FileDescription', 'ASCLII - Agents IA pour PowerShell'),
-        StringStruct('FileVersion', '1.15.0'),
+        StringStruct('FileVersion', '1.16.0'),
         StringStruct('InternalName', 'asclii'),
         StringStruct('OriginalFilename', 'asclii.exe'),
         StringStruct('ProductName', 'ASCLII'),
-        StringStruct('ProductVersion', '1.15.0')])]),
+        StringStruct('ProductVersion', '1.16.0')])]),
     VarFileInfo([VarStruct('Translation', [1036, 1200])])])
