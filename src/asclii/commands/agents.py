@@ -7,11 +7,19 @@ import subprocess
 from ..common import Problem, clip, new_child_env, redact, split_first, switch, unquote
 from ..processes import HIDDEN
 from . import command
+from .verbs import DETAILS
 
 GROUP = "Agents"
 
 
-@command("agent", GROUP, "Choisir un profil et lui confier une tâche", "", "[profil] [tâche]")
+@command(
+    "agent",
+    GROUP,
+    "Choisir un profil et lui confier une tâche",
+    "",
+    "[profil] [tâche]",
+    detail=DETAILS["agent"],
+)
 def agent(a, arg, key):
     if not arg:
         rows = [
@@ -37,6 +45,7 @@ def agent(a, arg, key):
     "Poser une question isolée sans outils, historique ni consignes de projet",
     "",
     "question",
+    detail=DETAILS["quick"],
 )
 def quick(a, arg, key):
     if not arg:
@@ -58,26 +67,44 @@ def frame(a, arg):
         + (", ".join(scope["allow"]) or "projet entier")
         + (" · exclus " + ", ".join(scope["deny"]) if scope["deny"] else "")
     )
-    from .campaign import guide
-
-    guide(a)
+    # Rappelle les verbes de la campagne, comme après toute commande /assess.
+    a.registry.remind(a, a.registry.lookup["assess"])
     return goal.strip()
 
 
-@command("plan", GROUP, "Planifier en lecture seule", "", "[objectif]")
-@command("code", GROUP, "Développer et vérifier les changements", "", "[objectif]")
-@command("ask", GROUP, "Poser une question sans modifier le projet", "", "[question]")
-@command("debug", GROUP, "Reproduire et corriger un problème", "", "[problème]")
-@command("test", GROUP, "Confier la validation à l’agent de tests", "", "[objectif]")
-@command("explore", GROUP, "Explorer les fichiers et les dépendances en lecture seule", "", "[question]")
-@command("docs", GROUP, "Activer la rédaction de documentation", "", "[objectif]")
-@command("orchestrator", GROUP, "Développer et répartir le travail entre des sous-agents", "", "[objectif]")
+@command("plan", GROUP, "Planifier en lecture seule", "", "[objectif]", detail=DETAILS["plan"])
+@command("code", GROUP, "Développer et vérifier les changements", "", "[objectif]", detail=DETAILS["code"])
+@command(
+    "ask", GROUP, "Poser une question sans modifier le projet", "", "[question]", detail=DETAILS["ask"]
+)
+@command("debug", GROUP, "Reproduire et corriger un problème", "", "[problème]", detail=DETAILS["debug"])
+@command(
+    "test", GROUP, "Confier la validation à l’agent de tests", "", "[objectif]", detail=DETAILS["test"]
+)
+@command(
+    "explore",
+    GROUP,
+    "Explorer les fichiers et les dépendances en lecture seule",
+    "",
+    "[question]",
+    detail=DETAILS["explore"],
+)
+@command("docs", GROUP, "Activer la rédaction de documentation", "", "[objectif]", detail=DETAILS["docs"])
+@command(
+    "orchestrator",
+    GROUP,
+    "Développer et répartir le travail entre des sous-agents",
+    "",
+    "[objectif]",
+    detail=DETAILS["orchestrator"],
+)
 @command(
     "redteaming",
     GROUP,
     "Conduire la campagne d’évaluation adverse locale",
     "redteam",
     "[objectif]",
+    detail=DETAILS["redteaming"],
 )
 def shortcut(a, arg, key):
     name = a.registry.canonical(key)
@@ -86,7 +113,14 @@ def shortcut(a, arg, key):
     return agent(a, name + " " + arg, key)
 
 
-@command("spawn", GROUP, "Lancer un agent de lecture dans une nouvelle discussion", "", "profil tâche")
+@command(
+    "spawn",
+    GROUP,
+    "Lancer un agent de lecture dans une nouvelle discussion",
+    "",
+    "profil tâche",
+    detail=DETAILS["spawn"],
+)
 def spawn(a, arg, key):
     a.idle()
     role, task = split_first(arg)
@@ -113,13 +147,21 @@ def spawn(a, arg, key):
     "Lancer des analyses indépendantes en parallèle",
     "",
     "agent1,agent2 tâche",
+    detail=DETAILS["parallel"],
 )
 def parallel(a, arg, key):
     names, task = split_first(arg)
     return a.parallel(names.split(","), task)
 
 
-@command("subagents", GROUP, "Retrouver et ouvrir les agents lancés depuis ce fil", "", "[id]")
+@command(
+    "subagents",
+    GROUP,
+    "Retrouver et ouvrir les agents lancés depuis ce fil",
+    "",
+    "[id]",
+    detail=DETAILS["subagents"],
+)
 def subagents(a, arg, key):
     parent = a.s.parent or a.s.id
     related = [
@@ -138,7 +180,14 @@ def subagents(a, arg, key):
         return a.registry.execute(a, "/resume " + target)
 
 
-@command("side", GROUP, "Poser une question dans une branche de lecture isolée", "", "[question]")
+@command(
+    "side",
+    GROUP,
+    "Poser une question dans une branche de lecture isolée",
+    "",
+    "[question]",
+    detail=DETAILS["side"],
+)
 def side(a, arg, key):
     a.idle()
     if not a.s.revision:
@@ -169,6 +218,7 @@ def side(a, arg, key):
     "Démarrer un objectif suivi et le conserver entre les tours",
     "",
     "[objectif | status | pause | resume | done | clear]",
+    detail=DETAILS["goal"],
 )
 def goal(a, arg, key):
     s = a.s
@@ -197,7 +247,14 @@ def goal(a, arg, key):
         )
 
 
-@command("background", GROUP, "Détacher une tâche en mode continu ou chez OpenAI", "", "[2h | 8h] demande")
+@command(
+    "background",
+    GROUP,
+    "Détacher une tâche en mode continu ou chez OpenAI",
+    "",
+    "[2h | 8h] demande",
+    detail=DETAILS["background"],
+)
 def background(a, arg, key):
     if a.s.continuous and arg:
         return a.ask(arg, detach=True)
@@ -221,6 +278,7 @@ def background(a, arg, key):
     "Relire un diff Git, une branche, un commit ou une PR",
     "",
     "[uncommitted | staged | branch base | commit | PR] [consignes]",
+    detail=DETAILS["review"],
 )
 def review(a, arg, key):
     head, rest = split_first(arg)
@@ -271,6 +329,7 @@ def review(a, arg, key):
     "Activer la recherche web ou lancer une recherche ponctuelle",
     "",
     "[on | off | demande]",
+    detail=DETAILS["web"],
 )
 def web(a, arg, key):
     if arg and arg not in ("on", "off", "toggle"):

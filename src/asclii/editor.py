@@ -148,6 +148,10 @@ class CommandHistory(InMemoryHistory):
             super().append_string(string)
 
 
+# Commandes dont l’argument est une valeur (modèle, thème, agent) et non un verbe.
+VALUE_COMMANDS = {"model", "spawn", "parallel", "subagents", "side", "agent"}
+
+
 class Suggestions(Completer):
     def __init__(self, app):
         self.app = app
@@ -196,6 +200,8 @@ class Suggestions(Completer):
                 "logout": list(PROVIDERS),
                 "agent": list(app.ext.agents),
                 "terminal": list(app.ext.agents),
+                "spawn": list(app.ext.agents),
+                "parallel": list(app.ext.agents),
                 "theme": [
                     *available(app.cfg),
                     "mix",
@@ -268,8 +274,13 @@ class Suggestions(Completer):
                 choices["plugins"] = ["add", "list", "update", "enable", "disable"] + [
                     op + " " + name for op in ("update", "enable", "disable") for name in app.ext.plugins
                 ]
-            if canonical in choices:
-                for candidate in choices[canonical]:
+            # Les sous-commandes documentées par le registre s'ajoutent aux valeurs de contexte,
+            # sauf pour les commandes qui complètent des valeurs (modèles, thèmes, agents…).
+            options = list(choices.get(canonical, ()))
+            if " " not in arg and canonical not in VALUE_COMMANDS:
+                options = list(dict.fromkeys([*app.registry.verbs(canonical), *options]))
+            if options:
+                for candidate in options:
                     if arg.lower() in candidate.lower():
                         yield Completion(candidate, start_position=-len(arg))
                 return

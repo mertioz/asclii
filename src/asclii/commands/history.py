@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..common import Problem, fingerprint, identifier, json_string, split_first, timestamp
 from . import command
+from .verbs import DETAILS
 
 
 def cursor(turns):
@@ -16,6 +17,7 @@ def cursor(turns):
     "Poser un repère avant une série d’éditions",
     "",
     "[nom | list | remove nom]",
+    detail=DETAILS["checkpoint"],
 )
 def checkpoint(a, arg, key):
     a.idle()
@@ -45,7 +47,14 @@ def checkpoint(a, arg, key):
     a.ui.ok(f"Repère {name} · tour {len(a.s.turns)} · /restore {name}")
 
 
-@command("restore", "Sessions", "Revenir à un repère sans écraser d’éditions externes", "", "[nom]")
+@command(
+    "restore",
+    "Sessions",
+    "Revenir à un repère sans écraser d’éditions externes",
+    "",
+    "[nom]",
+    detail=DETAILS["restore"],
+)
 def restore(a, arg, key):
     a.idle()
     if not arg:
@@ -108,6 +117,7 @@ def progress(a, arg, key):
     "Régler les pauses par appels, tokens et coût estimé de cette session",
     "",
     "[nombre | tokens N | usd montant | off]",
+    detail=DETAILS["budget"],
 )
 def budget(a, arg, key):
     from ..meter import dollars, limits, set_budget

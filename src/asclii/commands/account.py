@@ -38,6 +38,7 @@ from ..processes import shell_exe
 from ..provider import APIError, make_client, usage_id
 from ..vercel import last_route, pass_balance, route_summary
 from . import command
+from .verbs import DETAILS
 
 GROUP = "Fournisseurs"
 
@@ -48,6 +49,7 @@ GROUP = "Fournisseurs"
     "Connecter OpenAI, DeepSeek ou Vercel AI Gateway en saisie masquée",
     "",
     "[openai | deepseek | vercel] [session | status | --stdin]",
+    detail=DETAILS["connect"],
 )
 def connect(a, arg, key, *, append=False):
     parts = arg.lower().split()
@@ -152,6 +154,7 @@ def connect(a, arg, key, *, append=False):
     "Lister, ordonner et exporter les clés API par fournisseur",
     "",
     "[openai | deepseek | vercel] [list | add [session] | move N M | remove N | test | export [fichier.zip]]",
+    detail=DETAILS["keys"],
 )
 def keys(a, arg, key):
     # Le chemin d’export peut contenir des espaces et des majuscules.
@@ -237,7 +240,14 @@ def keys(a, arg, key):
         a.ui.info("Les priorités temporaires et les variables d’environnement valent pour ce processus.")
 
 
-@command("logout", GROUP, "Oublier la clé du fournisseur choisi", "", "[openai | deepseek | vercel]")
+@command(
+    "logout",
+    GROUP,
+    "Oublier la clé du fournisseur choisi",
+    "",
+    "[openai | deepseek | vercel]",
+    detail=DETAILS["logout"],
+)
 def logout(a, arg, key):
     target = arg.lower() or a.client.provider
     if target not in PROVIDERS:
@@ -264,6 +274,7 @@ def logout(a, arg, key):
     "Choisir OpenAI, DeepSeek ou Vercel AI Gateway",
     "",
     "[openai | deepseek | vercel]",
+    detail=DETAILS["provider"],
 )
 def provider(a, arg, key):
     target = arg.lower()
@@ -289,6 +300,7 @@ def provider(a, arg, key):
     "Voir le fournisseur et la connexion",
     "",
     "[openai | deepseek | vercel]",
+    detail=DETAILS["profile"],
 )
 def profile(a, arg, key):
     target = arg.lower() or a.client.provider
@@ -315,6 +327,7 @@ def profile(a, arg, key):
     "Choisir les en-têtes organisation et projet OpenAI",
     "project",
     "[org-id [proj_id] | reset]",
+    detail=DETAILS["teams"],
 )
 def teams(a, arg, key):
     a.openai_only()
@@ -406,6 +419,7 @@ def list_models(a, *, show=False, all_models=False, cache=False, query="", force
     "Choisir un modèle ou parcourir le catalogue de la clé",
     "models",
     "[identifiant [effort] | list | all | info | refresh | search texte]",
+    detail=DETAILS["model"],
 )
 def model(a, arg, key):
     if arg in ("", "list", "all", "refresh", "cache") or arg.startswith("search "):
@@ -464,6 +478,7 @@ def model(a, arg, key):
     "Régler l’effort du modèle",
     "variant",
     "[niveau]",
+    detail=DETAILS["effort"],
 )
 def effort(a, arg, key):
     a.idle()
@@ -507,6 +522,7 @@ def effort(a, arg, key):
     "Activer le raisonnement Persistent natif d’Astra",
     "",
     "[on | off | status]",
+    detail=DETAILS["persistent"],
 )
 def persistent(a, arg, key):
     if arg == "status":
@@ -519,7 +535,14 @@ def persistent(a, arg, key):
         a.persistent(switch(arg, a.s.persistent))
 
 
-@command("fast", GROUP, "Activer le niveau de service Fast facturé par OpenAI", "", "[on | off]")
+@command(
+    "fast",
+    GROUP,
+    "Activer le niveau de service Fast facturé par OpenAI",
+    "",
+    "[on | off]",
+    detail=DETAILS["fast"],
+)
 def fast(a, arg, key):
     a.openai_only()
     a.idle()
@@ -538,7 +561,12 @@ def fast(a, arg, key):
 
 
 @command(
-    "daybreak", GROUP, "Choisir le programme OpenAI autorisé pour le projet", "", "[blue | off | status]"
+    "daybreak",
+    GROUP,
+    "Choisir le programme OpenAI autorisé pour le projet",
+    "",
+    "[blue | off | status]",
+    detail=DETAILS["daybreak"],
 )
 def daybreak(a, arg, key):
     a.openai_only()
@@ -557,7 +585,14 @@ def daybreak(a, arg, key):
     a.ui.ok("Programme · " + (a.s.daybreak or "réglage du projet"))
 
 
-@command("remote", GROUP, "Exécuter les tours Responses en arrière-plan chez OpenAI", "", "[on | off]")
+@command(
+    "remote",
+    GROUP,
+    "Exécuter les tours Responses en arrière-plan chez OpenAI",
+    "",
+    "[on | off]",
+    detail=DETAILS["remote"],
+)
 def remote(a, arg, key):
     a.openai_only()
     a.idle()
@@ -655,6 +690,7 @@ def status(a, arg, key):
     "Réduire le contexte et l’effort automatique sans changer de modèle",
     "",
     "[on | off | status]",
+    detail=DETAILS["eco"],
 )
 def eco(a, arg, key):
     if arg not in ("status", "show"):
@@ -681,6 +717,7 @@ def eco(a, arg, key):
     "Choisir une fenêtre différée OpenAI pour les tâches compatibles",
     "",
     "[soonest | 2h | 8h]",
+    detail=DETAILS["window"],
 )
 def window(a, arg, key):
     if arg:
@@ -810,6 +847,7 @@ def key_usage(a, arg):
     "Voir le coût indicatif, les tokens et les lectures et écritures du cache",
     "cost",
     "[last | all | project | key [identifiant] | keys]",
+    detail=DETAILS["usage"],
 )
 def usage(a, arg, key):
     if arg in ("key", "keys") or arg.startswith("key "):
@@ -919,6 +957,7 @@ def usage(a, arg, key):
     "Vérifier ou installer la dernière version depuis GitHub",
     "",
     "[status | check | now | on | off | main | stable]",
+    detail=DETAILS["update"],
 )
 def update(a, arg, key):
     if arg in ("main", "stable"):
@@ -999,6 +1038,7 @@ def diagnostics(a):
     "Vérifier l’installation ou tester l’accès au catalogue",
     "debug-config",
     "[online]",
+    detail=DETAILS["doctor"],
 )
 def doctor(a, arg, key):
     if arg == "online":
@@ -1025,7 +1065,12 @@ def doctor(a, arg, key):
 
 
 @command(
-    "feedback", "Système", "Créer un ZIP de diagnostic local, sans conversation ni clé", "", "[commentaire]"
+    "feedback",
+    "Système",
+    "Créer un ZIP de diagnostic local, sans conversation ni clé",
+    "",
+    "[commentaire]",
+    detail=DETAILS["feedback"],
 )
 def feedback(a, arg, key):
     path = a.ws.root / ("asclii-diagnostic-" + timestamp()[:19].replace(":", "-") + ".zip")
@@ -1049,6 +1094,7 @@ def feedback(a, arg, key):
     "Poursuivre et vérifier une tâche sur ce PC pendant 24 h au maximum",
     "",
     "[on | off | status | pause | renew | demande]",
+    detail=DETAILS["continu"],
 )
 def continuous(a, arg, key):
     s = a.s

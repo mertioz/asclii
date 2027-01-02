@@ -8,6 +8,7 @@ from .. import cyber, harness
 from ..browser import ACTIONS, LOCAL, OBSERVE
 from ..common import Problem, atomic_write, clip, split_first, unquote
 from . import command
+from .verbs import DETAILS
 
 
 @command(
@@ -16,6 +17,7 @@ from . import command
     "Piloter des fenêtres et onglets Chromium",
     "",
     "[list | start nom | attach port | open URL | window URL | tabs | use id | snapshot | action | stop]",
+    detail=DETAILS["browser"],
 )
 def browser(a, arg, key):
     op, tail = split_first(arg)
@@ -58,6 +60,7 @@ def browser(a, arg, key):
     "Inventaires et rapports de sécurité locaux",
     "",
     "[action [chemin] [--option nom ou fichier] [--out rapport.json]]",
+    detail=DETAILS["cyber"],
 )
 def security(a, arg, key):
     action, tail = split_first(arg)
@@ -89,6 +92,7 @@ def security(a, arg, key):
     "Voir les actions, contrôles et erreurs du tour",
     "",
     "[run scénario.json | numéro | export fichier.json]",
+    detail=DETAILS["harness"],
 )
 def report(a, arg, key):
     op, out = split_first(arg)
@@ -142,6 +146,7 @@ def report(a, arg, key):
     "Lancer des sous-agents ASCLII dans des terminaux séparés",
     "",
     "[profil demande | liste JSON | -]",
+    detail=DETAILS["terminal"],
 )
 def terminal(a, arg, key):
     import sys

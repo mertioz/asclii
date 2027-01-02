@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import difflib
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..common import Problem
 from ..extensions import Program
+
+# Un mot-clé de sous-commande : minuscules et tirets, sans espace ni crochets.
+PLAIN = re.compile(r"^[a-z][a-z-]*$")
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,8 @@ class Command:
 
 
 class Registry:
+    shown = False
+
     def __init__(self):
         self.commands = {}
         self.lookup = {}
@@ -90,6 +96,33 @@ class Registry:
                 if not k.startswith(term) and term in k + " " + v.lower():
                     yield k, v
 
+    def verbs(self, name):
+        """Mots-clés de sous-commande, tirés du détail : sans crochets, c’est un mot-clé."""
+        item = self.lookup.get(name)
+        if not item:
+            return []
+        words = []
+        for usage, _ in item.detail:
+            usage = usage.strip()
+            if usage.startswith("["):
+                continue
+            terms = [term.strip() for term in usage.split("|")]
+            # « on | off » : chaque terme est un mot-clé à part entière.
+            if all(PLAIN.match(term) for term in terms):
+                words.extend(terms)
+                continue
+            lead = usage.split()[0]
+            if PLAIN.match(lead):
+                words.append(lead)
+        return list(dict.fromkeys(words))
+
+    def remind(self, app, item):
+        """Rappelle les sous-commandes après chaque usage, pour ne pas les oublier."""
+        # /help montre déjà le détail : inutile de le répéter derrière.
+        if item.detail and item.name != "help":
+            self.shown = True
+            app.ui.table(("Après /" + item.name, "Ce que ça fait"), item.detail, kind="help")
+
     def execute(self, app, text):
         parts = text[1:].strip().split(maxsplit=1)
         key = parts[0].lower() if parts else "help"
@@ -99,7 +132,12 @@ class Registry:
                 "Nom de commande trop long. Commence le texte par // pour envoyer une barre oblique."
             )
         if item := self.lookup.get(key):
-            return item.fn(app, args, key)
+            self.shown = False
+            result = item.fn(app, args, key)
+            # Une commande qui a déjà rappelé un autre tableau n’en reçoit pas un second.
+            if not self.shown:
+                self.remind(app, item)
+            return result
         if key in app.cfg.presets:
             return app.run_preset(key, args)
         if isinstance(app.ext.commands.get(key), Program):

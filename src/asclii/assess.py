@@ -42,7 +42,7 @@ ALIASES = {
 # Ce que fait chaque verbe, dans l’ordre d’usage : rappelé après chaque commande de
 # campagne et affiché par /help assess.
 GUIDE = (
-    ("objectif | cible · !exclu", "cadrer la campagne : objectif à prouver et périmètre autorisé"),
+    ("[objectif] | cible · !exclu", "cadrer la campagne : objectif à prouver et périmètre autorisé"),
     ("aim objectif", "ajouter un objectif à prouver"),
     ("scope cible · !motif", "corriger le périmètre · ! exclut une cible"),
     ("note cible ok|non|erreur constat", "consigner un fait vu · --witness fichier en fait une preuve"),

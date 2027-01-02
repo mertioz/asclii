@@ -70,6 +70,40 @@ def test_autocomplete(app):
     assert list(suggestions.get_completions(Document("/connect sk-fake"), None)) == []
 
 
+def test_subcommands_are_completed_and_recalled(app):
+    suggestions = Suggestions(app)
+    assert any(c.text == "note" for c in suggestions.get_completions(Document("/assess "), None))
+    assert any(c.text == "sbom" for c in suggestions.get_completions(Document("/cyber sb"), None))
+    assert any(c.text == "list" for c in suggestions.get_completions(Document("/keys "), None))
+    assert app.registry.verbs("inconnue") == []
+    # Chaque commande documentée propose ses mots-clés en autocomplétion.
+    skipped = {"help", "export", "config", "new"}
+    for name, item in app.registry.commands.items():
+        if not item.detail or name in skipped or item.aliases:
+            continue
+        words = app.registry.verbs(name)
+        if not words:
+            continue
+        offered = {c.text for c in suggestions.get_completions(Document("/" + name + " "), None)}
+        missing = [
+            w
+            for w in words
+            if w not in offered
+            and w
+            not in offered
+            | {c.text for c in suggestions.get_completions(Document("/" + name + " " + w[:2]), None)}
+        ]
+        assert not missing, (name, missing)
+    # Chaque commande documentée rappelle ses sous-commandes après son exécution.
+    for name, item in app.registry.commands.items():
+        if not item.detail:
+            continue
+        app.buffer.seek(0)
+        app.buffer.truncate()
+        app.execute("/help " + name)
+        assert item.detail[0][1] in app.buffer.getvalue(), name
+
+
 def test_commands_local_workflow(app, env):
     for line in (
         "/doctor",

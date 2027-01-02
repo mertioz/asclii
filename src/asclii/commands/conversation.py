@@ -14,6 +14,7 @@ from ..processes import clipboard
 from ..provider import BUSY, output_text
 from ..vercel import route_summary, routing
 from . import command
+from .verbs import DETAILS
 
 GROUP = "Sessions"
 
@@ -33,7 +34,7 @@ def show_session(a, s):
         a.ui.warn("Tour en attente. /continue pour reprendre, /cancel pour l’arrêter.")
 
 
-@command("new", GROUP, "Commencer une nouvelle discussion", "clear", "[demande]")
+@command("new", GROUP, "Commencer une nouvelle discussion", "clear", "[demande]", detail=DETAILS["new"])
 def new(a, arg, key):
     if key == "clear" and a.ui.interactive and not a.ui.screen:
         a.ui.console.clear()
@@ -52,6 +53,7 @@ def new(a, arg, key):
     "Lister, rechercher et rouvrir les discussions",
     "",
     "[all | archived | recherche]",
+    detail=DETAILS["sessions"],
 )
 def sessions(a, arg, key):
     archived = arg == "archived"
@@ -87,6 +89,7 @@ def sessions(a, arg, key):
     "Reprendre une discussion ou le dernier tour interrompu",
     "continue",
     "[id | nom | last]",
+    detail=DETAILS["resume"],
 )
 def resume(a, arg, key):
     if key == "continue" and not arg and a.s.pending:
@@ -159,7 +162,7 @@ def cancel(a, arg, key):
     a.ui.ok("Tour local arrêté. Les modifications déjà faites sont conservées.")
 
 
-@command("rename", GROUP, "Renommer la session", "", "nom")
+@command("rename", GROUP, "Renommer la session", "", "nom", detail=DETAILS["rename"])
 def rename(a, arg, key):
     value = arg or a.ui.ask("Nouveau nom")
     if value:
@@ -177,7 +180,7 @@ def archive(a, arg, key):
     new(a, "", "new")
 
 
-@command("unarchive", GROUP, "Restaurer une discussion archivée", "", "id")
+@command("unarchive", GROUP, "Restaurer une discussion archivée", "", "id", detail=DETAILS["unarchive"])
 def unarchive(a, arg, key):
     if not arg:
         return sessions(a, "archived", key)
@@ -195,7 +198,14 @@ def delete(a, arg, key):
     new(a, "", "new")
 
 
-@command("timeline", GROUP, "Voir un tour ou créer une branche à partir de celui-ci", "", "[numéro]")
+@command(
+    "timeline",
+    GROUP,
+    "Voir un tour ou créer une branche à partir de celui-ci",
+    "",
+    "[numéro]",
+    detail=DETAILS["timeline"],
+)
 def timeline(a, arg, key):
     if not a.s.turns:
         a.ui.info("Cette discussion est vide.")
@@ -224,6 +234,7 @@ def timeline(a, arg, key):
     "Créer une branche de conversation, sans modifier les fichiers",
     "",
     "[numéro du tour]",
+    detail=DETAILS["fork"],
 )
 def fork(a, arg, key):
     if arg and (not arg.isdigit() or int(arg) > len(a.s.turns)):
@@ -298,6 +309,7 @@ def local_recap(s):
     "Réduire le contexte actif en conservant la transcription",
     "",
     "[local | ai]",
+    detail=DETAILS["compact"],
 )
 def compact(a, arg, key):
     a.idle()
@@ -340,6 +352,7 @@ def recap(a, arg, key):
     "Copier la dernière réponse ou un bloc de code",
     "",
     "[code | numéro | session]",
+    detail=DETAILS["copy"],
 )
 def copy(a, arg, key):
     if not a.s.last:
@@ -358,7 +371,14 @@ def copy(a, arg, key):
     a.ui.ok("Copié dans le presse-papiers.")
 
 
-@command("export", GROUP, "Exporter les messages en Markdown ou JSON", "", "[fichier.md | fichier.json]")
+@command(
+    "export",
+    GROUP,
+    "Exporter les messages en Markdown ou JSON",
+    "",
+    "[fichier.md | fichier.json]",
+    detail=DETAILS["export"],
+)
 def export(a, arg, key):
     target = a.ws.path(arg or f"asclii-{a.s.short}.md")
     if target.suffix.lower() not in (".md", ".json"):
@@ -384,7 +404,14 @@ def export(a, arg, key):
     return str(target)
 
 
-@command("share", GROUP, "Créer une copie HTML locale à partager soi-même", "", "[ouvrir]")
+@command(
+    "share",
+    GROUP,
+    "Créer une copie HTML locale à partager soi-même",
+    "",
+    "[ouvrir]",
+    detail=DETAILS["share"],
+)
 def share(a, arg, key):
     if not a.s.turns:
         raise Problem("Aucun échange à partager.")
@@ -441,6 +468,7 @@ def unshare(a, arg, key):
     "Importer un export ASCLII ou les messages Codex et Claude",
     "",
     "[fichier.json | codex [uuid] | claude [uuid]]",
+    detail=DETAILS["import"],
 )
 def import_chat(a, arg, key):
     kind, _, sid = arg.partition(" ")

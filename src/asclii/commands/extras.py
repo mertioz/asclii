@@ -9,11 +9,19 @@ from ..extensions import MCP, Program, parse_mcp
 from ..plugins import activate, build
 from ..updates import _lock
 from . import command
+from .verbs import DETAILS
 
 GROUP = "Extensions"
 
 
-@command("help", "Système", "Voir les commandes et chercher par mot-clé", "", "[nom | recherche]")
+@command(
+    "help",
+    "Système",
+    "Voir les commandes et chercher par mot-clé",
+    "",
+    "[nom | recherche]",
+    detail=DETAILS["help"],
+)
 def help_command(a, arg, key):
     term = arg.lower().lstrip("/")
     if not term and a.ui.interactive and a.in_loop:
@@ -80,6 +88,7 @@ def exit_cli(a, arg, key):
     "Gérer les notes locales de ce projet",
     "",
     "[add texte | remove n | on | off | clear]",
+    detail=DETAILS["memory"],
 )
 def memories(a, arg, key):
     path = a.store.memory_path(a.ws.root)
@@ -114,6 +123,7 @@ def memories(a, arg, key):
     "Créer ou utiliser des commandes personnelles",
     "",
     "[add nom texte | run nom [arguments] | remove nom]",
+    detail=DETAILS["presets"],
 )
 def presets(a, arg, key):
     op, tail = split_first(arg)
@@ -146,6 +156,7 @@ def presets(a, arg, key):
     "Découvrir les compétences Markdown et en joindre une au tour",
     "",
     "[nom [demande]]",
+    detail=DETAILS["skills"],
 )
 def skills(a, arg, key):
     name, task = split_first(arg)
@@ -171,6 +182,7 @@ def skills(a, arg, key):
     "Créer ou adapter un plugin avec le modèle actif et gérer les extensions",
     "",
     "[add source ou demande [--i consignes] | update nom [--i consignes] | list | enable nom | disable nom]",
+    detail=DETAILS["plugins"],
 )
 def plugins(a, arg, key):
     op, name = split_first(arg)
@@ -211,6 +223,7 @@ def plugins(a, arg, key):
     "Configurer les commandes shell avant ou après un tour",
     "",
     "[add before|after commande | enable | disable | remove événement]",
+    detail=DETAILS["hooks"],
 )
 def hooks(a, arg, key):
     action, tail = split_first(arg)
@@ -242,6 +255,7 @@ def hooks(a, arg, key):
     "Gérer des serveurs MCP stdio ou HTTPS",
     "",
     "[add nom cible | connect nom | login nom VARIABLE | tools | call nom outil {…} | disconnect nom | remove nom]",
+    detail=DETAILS["mcp"],
 )
 def mcp(a, arg, key):
     op, tail = split_first(arg)

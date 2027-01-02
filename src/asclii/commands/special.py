@@ -4,15 +4,51 @@ from ..common import Problem, split_first
 from ..keyroute import KeyRoute
 from ..models import model_info, normalize
 from . import command
+from .verbs import DETAILS
 
 GROUP = "Médias et données"
 
 
-@command("image", GROUP, "Générer une image dans un nouveau fichier", "", "[--model nom] description")
-@command("speak", GROUP, "Créer un fichier audio à partir d’un texte", "", "[--model nom] texte")
-@command("transcribe", GROUP, "Transcrire un enregistrement du projet", "", "[--model nom] chemin")
-@command("embed", GROUP, "Enregistrer un vecteur au format JSON", "", "[--model nom] texte")
-@command("moderate", GROUP, "Afficher la classification du texte par OpenAI", "", "texte")
+@command(
+    "image",
+    GROUP,
+    "Générer une image dans un nouveau fichier",
+    "",
+    "[--model nom] description",
+    detail=DETAILS["image"],
+)
+@command(
+    "speak",
+    GROUP,
+    "Créer un fichier audio à partir d’un texte",
+    "",
+    "[--model nom] texte",
+    detail=DETAILS["speak"],
+)
+@command(
+    "transcribe",
+    GROUP,
+    "Transcrire un enregistrement du projet",
+    "",
+    "[--model nom] chemin",
+    detail=DETAILS["transcribe"],
+)
+@command(
+    "embed",
+    GROUP,
+    "Enregistrer un vecteur au format JSON",
+    "",
+    "[--model nom] texte",
+    detail=DETAILS["embed"],
+)
+@command(
+    "moderate",
+    GROUP,
+    "Afficher la classification du texte par OpenAI",
+    "",
+    "texte",
+    detail=DETAILS["moderate"],
+)
 def special(a, arg, key):
     a.openai_only()
     from ..media import dispatch
@@ -44,6 +80,7 @@ def special(a, arg, key):
     "Dicter le prochain message ou parler au modèle audio",
     "",
     "[chemin audio | chat | direct | translate fr fichier.wav]",
+    detail=DETAILS["voice"],
 )
 def voice(a, arg, key):
     a.openai_only()

@@ -25,9 +25,12 @@ def campaign(a, arg, key):
     action, tail = split_first(arg)
     home, ws = a.store.home, a.ws
     if not action:
-        result = show(a, assess.status(ws, home))
-        guide(a)
-        return result
+        try:
+            return show(a, assess.status(ws, home))
+        except Problem as missing:
+            # Sans campagne, on dit comment l’ouvrir ; le rappel des verbes suit.
+            a.ui.info(str(missing))
+            return None
     action = assess.ALIASES.get(action.lower(), action.lower())
     if action not in assess.ACTIONS:
         # Forme courte : « objectif | cibles » cadre la campagne sans verbe.
@@ -116,15 +119,8 @@ def campaign(a, arg, key):
     elif action == "export":
         result = assess.report(ws, home, unquote(tail.strip()))
         a.ui.info(clip(result, 16000))
-        guide(a)
         return result
-    guide(a)
     return show(a, assess.status(ws, home))
-
-
-def guide(a):
-    """Rappelle les verbes de campagne après chaque commande, pour ne pas les oublier."""
-    a.ui.table(("Après /assess", "Ce que ça fait"), assess.GUIDE, kind="help")
 
 
 def file_issue(a, ws, home, tail):

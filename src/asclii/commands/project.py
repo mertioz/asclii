@@ -8,6 +8,7 @@ from pathlib import Path
 from ..common import Problem, atomic_write, clip, identifier, new_child_env, redact, split_first, unquote
 from ..context import attach
 from . import command
+from .verbs import DETAILS
 
 GROUP = "Projet"
 
@@ -17,7 +18,14 @@ def pwd(a, arg, key):
     a.ui.info(a.s.cwd)
 
 
-@command("cd", GROUP, "Ouvrir un autre dossier ou y déplacer la discussion", "move", "chemin")
+@command(
+    "cd",
+    GROUP,
+    "Ouvrir un autre dossier ou y déplacer la discussion",
+    "move",
+    "chemin",
+    detail=DETAILS["cd"],
+)
 def cd(a, arg, key):
     a.idle()
     if not arg:
@@ -95,7 +103,9 @@ def init(a, arg, key):
     a.ui.ok("AGENTS.md créé. Il sera relu au prochain tour.")
 
 
-@command("mention", GROUP, "Joindre un fichier au prochain message", "", "[chemin]")
+@command(
+    "mention", GROUP, "Joindre un fichier au prochain message", "", "[chemin]", detail=DETAILS["mention"]
+)
 def mention(a, arg, key):
     if not arg:
         arg = a.ui.pick("Ajouter un fichier", [(p, "") for p in a.ws.files(limit=2500)])
@@ -109,14 +119,23 @@ def mention(a, arg, key):
     a.ui.ok(f"{item['name']} · sera envoyé au prochain message. /drop pour retirer.")
 
 
-@command("ide", GROUP, "Joindre un fichier ou la sélection de l’éditeur externe", "", "[chemin]")
+@command(
+    "ide",
+    GROUP,
+    "Joindre un fichier ou la sélection de l’éditeur externe",
+    "",
+    "[chemin]",
+    detail=DETAILS["ide"],
+)
 def ide(a, arg, key):
     if arg:
         return mention(a, arg, key)
     return editor(a, "selection", "ide")
 
 
-@command("drop", GROUP, "Retirer une ou toutes les pièces jointes", "", "[chemin | all]")
+@command(
+    "drop", GROUP, "Retirer une ou toutes les pièces jointes", "", "[chemin | all]", detail=DETAILS["drop"]
+)
 def drop(a, arg, key):
     if not arg or arg == "all":
         a.attachments.clear()
@@ -132,6 +151,7 @@ def drop(a, arg, key):
     "Estimer localement le prochain contexte et voir sa répartition",
     "",
     "[demande à simuler]",
+    detail=DETAILS["context"],
 )
 def context(a, arg, key):
     from ..common import json_string
@@ -206,25 +226,27 @@ def context(a, arg, key):
     )
 
 
-@command("files", GROUP, "Parcourir les fichiers du projet", "", "[motif]")
+@command("files", GROUP, "Parcourir les fichiers du projet", "", "[motif]", detail=DETAILS["files"])
 def files(a, arg, key):
     found = list(a.ws.files(pattern=arg or "*", limit=500))
     a.ui.info("\n".join(found) or "Aucun fichier.")
 
 
-@command("read", GROUP, "Afficher un fichier texte numéroté", "", "chemin")
+@command("read", GROUP, "Afficher un fichier texte numéroté", "", "chemin", detail=DETAILS["read"])
 def read(a, arg, key):
     if not arg:
         raise Problem("Utilise /read chemin.")
     a.ui.info(a.ws.read_lines(arg, count=450))
 
 
-@command("search", GROUP, "Chercher du texte dans le projet", "", "texte")
+@command("search", GROUP, "Chercher du texte dans le projet", "", "texte", detail=DETAILS["search"])
 def search(a, arg, key):
     a.ui.info(a.ws.search(unquote(arg)))
 
 
-@command("editor", GROUP, "Composer un message dans l’éditeur externe", "", "[ébauche]")
+@command(
+    "editor", GROUP, "Composer un message dans l’éditeur externe", "", "[ébauche]", detail=DETAILS["editor"]
+)
 def editor(a, arg, key):
     if not a.ui.interactive:
         raise Problem("L’éditeur nécessite un terminal interactif.")
@@ -256,6 +278,7 @@ def editor(a, arg, key):
     "Afficher les changements Git ou les éditions du dernier tour",
     "",
     "[turn | head | staged | branch base]",
+    detail=DETAILS["diff"],
 )
 def diff(a, arg, key):
     if arg in ("turn", "last"):
@@ -268,7 +291,14 @@ def diff(a, arg, key):
         a.ui.info("Aucune différence.")
 
 
-@command("git", GROUP, "Voir l’état Git ou les derniers commits", "", "[status | log | diff]")
+@command(
+    "git",
+    GROUP,
+    "Voir l’état Git ou les derniers commits",
+    "",
+    "[status | log | diff]",
+    detail=DETAILS["git"],
+)
 def git(a, arg, key):
     if arg == "log":
         a.ui.info(a.ws.git("log", "-12", "--oneline", "--decorate"))
@@ -280,7 +310,14 @@ def git(a, arg, key):
         raise Problem("Utilise /git status, /git log ou /git diff.")
 
 
-@command("worktree", GROUP, "Lister, ouvrir ou créer un worktree Git", "", "[list | add nom | open chemin]")
+@command(
+    "worktree",
+    GROUP,
+    "Lister, ouvrir ou créer un worktree Git",
+    "",
+    "[list | add nom | open chemin]",
+    detail=DETAILS["worktree"],
+)
 def worktree(a, arg, key):
     mode, raw = split_first(arg)
     if mode in ("", "list"):
@@ -305,8 +342,8 @@ def worktree(a, arg, key):
         raise Problem("Utilise /worktree list, add nom ou open chemin.")
 
 
-@command("shell", GROUP, "Exécuter une commande shell explicite", "", "commande")
-@command("bg", GROUP, "Lancer une commande shell en arrière-plan", "", "commande")
+@command("shell", GROUP, "Exécuter une commande shell explicite", "", "commande", detail=DETAILS["shell"])
+@command("bg", GROUP, "Lancer une commande shell en arrière-plan", "", "commande", detail=DETAILS["bg"])
 def shell(a, arg, key):
     if a.permission == "read" or not arg:
         raise Problem("Commande absente ou lecture seule.")
@@ -330,7 +367,9 @@ def shell(a, arg, key):
     return result
 
 
-@command("ps", GROUP, "Voir les processus lancés par ASCLII et leur sortie", "", "[pid]")
+@command(
+    "ps", GROUP, "Voir les processus lancés par ASCLII et leur sortie", "", "[pid]", detail=DETAILS["ps"]
+)
 def ps(a, arg, key):
     jobs = a.jobs.select(arg)
     if not jobs:
@@ -340,7 +379,7 @@ def ps(a, arg, key):
         a.ui.tool_result(job.report(15000 if arg else 1000))
 
 
-@command("stop", GROUP, "Arrêter les terminaux lancés ici", "", "[pid | all]")
+@command("stop", GROUP, "Arrêter les terminaux lancés ici", "", "[pid | all]", detail=DETAILS["stop"])
 def stop(a, arg, key):
     a.ui.ok(f"{a.jobs.stop(arg)} terminal(aux) retiré(s).")
 
@@ -351,6 +390,7 @@ def stop(a, arg, key):
     "Contrôler les processus d’arrière-plan de cette instance",
     "",
     "[start | stop | status]",
+    detail=DETAILS["daemon"],
 )
 def daemon(a, arg, key):
     if arg == "stop":

@@ -8,6 +8,7 @@ from ..processes import keep_awake
 from ..state import Settings
 from ..ui import PETS
 from . import command
+from .verbs import DETAILS
 
 GROUP = "Terminal"
 
@@ -18,6 +19,7 @@ GROUP = "Terminal"
     "Choisir et enregistrer les autorisations du PC et du mobile",
     "",
     "[ask | auto | full | read | status]",
+    detail=DETAILS["permission"],
 )
 def permission(a, arg, key):
     arg = arg.lower()
@@ -120,6 +122,7 @@ def gallery(a, kind, *, tab=0, search=""):
     "Prévisualiser les couleurs et composer un duo",
     "themes",
     "[nom | #RRGGBB [#RRGGBB] | mix teinte1 teinte2 | save nom | delete nom | list | reset]",
+    detail=DETAILS["theme"],
 )
 def theme(a, arg, key):
     op, tail = split_first(arg)
@@ -207,6 +210,7 @@ def screensaver(a, arg, key):
     "Choisir les objets animés et leur vitesse",
     "demo",
     "[demo | veille | normal | calme | rapide | reset | accueil, réflexion, réponse ou outils puis objet]",
+    detail=DETAILS["animations"],
 )
 def animation(a, arg, key):
     op, tail = split_first(arg)
@@ -249,7 +253,9 @@ def animation(a, arg, key):
     a.ui.ok(PHASES[phase] + " · " + name)
 
 
-@command("pet", GROUP, "Choisir la mascotte ASCII", "", "[lynx | owl | bot | fox | off]")
+@command(
+    "pet", GROUP, "Choisir la mascotte ASCII", "", "[lynx | owl | bot | fox | off]", detail=DETAILS["pet"]
+)
 def pet(a, arg, key):
     if not arg:
         arg = a.ui.pick(
@@ -267,7 +273,9 @@ def pet(a, arg, key):
         a.ui.ok("Mascotte masquée.")
 
 
-@command("tui", GROUP, "Changer l’affichage du terminal", "", "[rich | ascii | plain]")
+@command(
+    "tui", GROUP, "Changer l’affichage du terminal", "", "[rich | ascii | plain]", detail=DETAILS["tui"]
+)
 def tui(a, arg, key):
     if not arg:
         arg = a.ui.pick(
@@ -292,10 +300,19 @@ def tui(a, arg, key):
     a.ui.banner(a.s, bool(a.client.key), a.branch)
 
 
-@command("vim", GROUP, "Basculer entre l’édition Vim et Emacs", "", "[on | off]")
-@command("timestamps", GROUP, "Afficher l’heure des événements", "", "[on | off]")
-@command("raw", GROUP, "Afficher la réponse Markdown brute", "", "[on | off]")
-@command("privacy", GROUP, "Masquer e-mails, IP et profils Windows à l’écran", "", "[on | off]")
+@command("vim", GROUP, "Basculer entre l’édition Vim et Emacs", "", "[on | off]", detail=DETAILS["vim"])
+@command(
+    "timestamps", GROUP, "Afficher l’heure des événements", "", "[on | off]", detail=DETAILS["timestamps"]
+)
+@command("raw", GROUP, "Afficher la réponse Markdown brute", "", "[on | off]", detail=DETAILS["raw"])
+@command(
+    "privacy",
+    GROUP,
+    "Masquer e-mails, IP et profils Windows à l’écran",
+    "",
+    "[on | off]",
+    detail=DETAILS["privacy"],
+)
 def toggle(a, arg, key):
     name = a.registry.canonical(key)
     enabled = switch(arg, getattr(a.cfg, name))
@@ -312,6 +329,7 @@ def toggle(a, arg, key):
     "Configurer les champs de la ligne d’état",
     "",
     "[agent model mode permissions context tokens cwd branch id | off | reset]",
+    detail=DETAILS["statusline"],
 )
 def statusline(a, arg, key):
     fields = "agent model mode permissions context tokens cwd branch id"
@@ -337,6 +355,7 @@ def statusline(a, arg, key):
     "Définir le titre de la fenêtre du terminal",
     "",
     "[texte avec {project} {agent} {model} | off | reset]",
+    detail=DETAILS["title"],
 )
 def title(a, arg, key):
     if not arg:
@@ -355,6 +374,7 @@ def title(a, arg, key):
     "Afficher ou modifier les raccourcis clavier",
     "",
     "[commande c-touche | reset]",
+    detail=DETAILS["keymap"],
 )
 def keymap(a, arg, key):
     if not arg:
@@ -420,6 +440,7 @@ def keymap(a, arg, key):
     "Consulter ou modifier la configuration utilisateur",
     "",
     "[propriété valeur]",
+    detail=DETAILS["config"],
 )
 def config(a, arg, key):
     name, value = split_first(arg)
@@ -489,7 +510,14 @@ def config(a, arg, key):
     a.ui.ok(f"{name} · {value}")
 
 
-@command("warnings", "Système", "Voir les derniers avertissements de ce terminal", "", "[clear]")
+@command(
+    "warnings",
+    "Système",
+    "Voir les derniers avertissements de ce terminal",
+    "",
+    "[clear]",
+    detail=DETAILS["warnings"],
+)
 def warnings(a, arg, key):
     if arg == "clear":
         a.ui.warning_log.clear()
